@@ -61,6 +61,10 @@ const I = {
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   terminal: '<polyline points="4 17 10 12 4 7"/><path d="M12 19h8"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+  bullets: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  numbers: '<path d="M10 6h10M10 12h10M10 18h10M4 4.5h1.5V9M4 9h3M4 14.5c.4-.6 1-1 1.7-1 .8 0 1.3.5 1.3 1.2 0 1.2-3 2-3 3.8h3"/>',
+  checks: '<rect x="3" y="4" width="6" height="6" rx="1.5"/><path d="m3.8 16.5 1.7 1.7 3-3.2M13 7h8M13 17h8"/>',
+  quote: '<path d="M4 6v12M9 8h11M9 12h11M9 16h7"/>', code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -1975,18 +1979,252 @@ function pickCwd(val) {
   orchPaint(true);
 }
 
+// A canvas note is markdown (agents read and write it) edited in place: what you see is the editor, and each edit is
+// written back as markdown (stickyMd). One surface, not a view swapped for a textarea, so the scroll and the caret stay
+// where they were when you click away or zoom.
 const mdCache = new Map();
-async function stickyShow(view, ta, text = "") {
-  const empty = !text.trim();
-  view.hidden = empty; ta.hidden = !empty;
-  if (empty) return;
-  if (!mdCache.has(text)) {
-    const html = (await api("/api/md", { text }).catch(() => null))?.html;
-    if (html == null) { view.hidden = true; ta.hidden = false; return; } // server down: plain text still works
-    if (mdCache.size > 200) mdCache.clear();
-    mdCache.set(text, html);
+async function stickyRender(ed, text = "") {
+  if (ed.md === text) return;
+  ed.want = text;
+  let html = mdCache.get(text);
+  if (html == null && text.trim()) {
+    html = (await api("/api/md", { text }).catch(() => null))?.html;
+    if (html == null) html = esc(text).split(/\n{2,}/).map((s) => `<p>${s}</p>`).join(""); // server down: the plain text
+    else { if (mdCache.size > 200) mdCache.clear(); mdCache.set(text, html); }
   }
-  if (document.activeElement !== ta) { view.innerHTML = mdCache.get(text); view.querySelectorAll("a[href^='http']").forEach((a) => { a.target = "_blank"; a.rel = "noopener"; }); }
+  if (ed.want !== text || document.activeElement === ed || !ed.isConnected) return; // while typing, the screen is the truth
+  const top = ed.scrollTop;
+  ed.innerHTML = (html || "").trim().replace(/>\n+</g, "><");
+  for (const b of ed.querySelectorAll("input[type=checkbox]")) noteBox(b);
+  ed.md = text; ed.classList.toggle("empty", !text.trim());
+  ed.scrollTop = top;
+}
+// A new item's box goes first, the caret after it (before it, typing would go in front and Enter carry it along).
+function noteBoxIn(li) {
+  const box = noteBox();
+  li.prepend(box);
+  if (!li.lastChild || li.lastChild === box) li.append(document.createElement("br"));
+  const r = document.createRange(), s = getSelection();
+  r.setStartAfter(box); r.collapse(true); s.removeAllRanges(); s.addRange(r);
+}
+const noteBox = (b = document.createElement("input")) => Object.assign(b, { type: "checkbox", disabled: false, tabIndex: -1, contentEditable: "false", className: "task-list-item-checkbox" });
+
+// The editor's HTML back to markdown: what the renderer makes, and what editing adds (b, i, strike, div, br), map to the
+// same markdown, so the parts of a note you didn't touch come back as they were.
+const MD_BLOCK = /^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE|HR|TABLE)$/;
+const mdKids = (n) => [...n.childNodes].map(mdInline).join("");
+function mdInline(n) {
+  if (n.nodeType === 3) return n.nodeValue.replace(/ /g, " ");
+  if (n.nodeType !== 1) return "";
+  const t = n.tagName;
+  const wrap = (m) => { const [, a, s, b] = mdKids(n).match(/^(\s*)([\s\S]*?)(\s*)$/); return s ? a + m + s + m + b : a + b; }; // `** x**` isn't bold
+  const inSame = (sel) => n.parentElement?.closest(sel); // bold typed inside bold is just bold
+  if (t === "STRONG" || t === "B") return inSame("b, strong") ? mdKids(n) : wrap("**");
+  if (t === "EM" || t === "I") return inSame("i, em") ? mdKids(n) : wrap("*");
+  if (t === "DEL" || t === "S" || t === "STRIKE") return inSame("s, del, strike") ? mdKids(n) : wrap("~~");
+  if (t === "CODE") { const c = n.textContent; return !c ? "" : c.includes("`") ? `\`\` ${c} \`\`` : `\`${c}\``; }
+  if (t === "A") return `[${mdKids(n)}](${n.getAttribute("href") || ""})`;
+  if (t === "IMG") return `![${n.getAttribute("alt") || ""}](${n.getAttribute("src") || ""})`;
+  if (t === "BR") return "\n";
+  if (t === "INPUT") return "";
+  return mdKids(n);
+}
+function mdBlocks(el) {
+  const out = [];
+  let run = "";
+  const flush = () => { if (run.trim()) out.push(run.trim()); run = ""; };
+  for (const n of el.childNodes) {
+    if (n.nodeType !== 1 || !MD_BLOCK.test(n.tagName)) { run += mdInline(n); continue; }
+    flush();
+    const s = mdBlock(n);
+    if (s.trim()) out.push(s);
+  }
+  flush();
+  return out.join("\n\n");
+}
+function mdBlock(n) {
+  const t = n.tagName;
+  if (t === "P" || t === "DIV") return mdBlocks(n);
+  if (/^H\d$/.test(t)) return `${"#".repeat(+t[1])} ${mdKids(n).replace(/\s+/g, " ").trim()}`;
+  if (t === "BLOCKQUOTE") return mdBlocks(n).split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n");
+  if (t === "PRE") return `\`\`\`${n.querySelector("code")?.className.match(/language-(\S+)/)?.[1] || ""}\n${n.textContent.replace(/\n$/, "")}\n\`\`\``;
+  if (t === "HR") return "---";
+  if (t === "UL" || t === "OL") return mdList(n);
+  if (t === "TABLE") {
+    const rows = [...n.rows].map((tr) => [...tr.cells].map((c) => mdKids(c).replace(/\|/g, "\\|").replace(/\s+/g, " ").trim()));
+    if (!rows.length) return "";
+    const al = [...n.rows[0].cells].map((c) => ({ left: ":--", center: ":-:", right: "--:" })[c.getAttribute("align")] || "---");
+    return [rows[0], al, ...rows.slice(1)].map((r) => `| ${r.join(" | ")} |`).join("\n");
+  }
+  return "";
+}
+// A list item's text, then its sublists indented under it (editing nests a list straight in the list, not in an item).
+function mdList(n) {
+  const items = [];
+  let i = +(n.getAttribute("start") || 1);
+  for (const c of n.children) {
+    if (/^(UL|OL)$/.test(c.tagName)) { if (items.length) items[items.length - 1].subs.push(mdList(c)); else items.push({ mark: "- ", text: "", subs: [mdList(c)] }); continue; }
+    if (c.tagName !== "LI") continue;
+    const box = c.querySelector(":scope > input[type=checkbox]"), subs = [];
+    let text = "";
+    for (const k of c.childNodes) {
+      if (k.nodeType === 1 && /^(UL|OL)$/.test(k.tagName)) subs.push(mdList(k));
+      else if (k.nodeType === 1 && MD_BLOCK.test(k.tagName)) text += (text.trim() ? "\n" : "") + mdBlock(k);
+      else text += mdInline(k);
+    }
+    items.push({ mark: n.tagName === "OL" ? `${i++}. ` : "- ", text: `${box ? `[${box.checked ? "x" : " "}] ` : ""}${text.trim()}`, subs });
+  }
+  return items.map(({ mark, text, subs }) => mark + [text, ...subs].join("\n").split("\n").join(`\n${" ".repeat(mark.length)}`)).join("\n");
+}
+const stickyMd = (ed) => mdBlocks(ed).trim();
+
+// Formatting, on the selection in a note's editor: the bar under it, its shortcuts and the markdown you type
+// ("# ", "- ", "1. ", "[] ", "> " at the start of a line).
+const NOTE_BLOCKS = [["p", "Text"], ["h1", "Title"], ["h2", "Heading"], ["h3", "Subheading"]];
+const selEl = () => { const n = getSelection().anchorNode; return n?.nodeType === 3 ? n.parentElement : n; };
+function noteFormat(ed, f) {
+  if (document.activeElement !== ed) ed.focus();
+  const at = selEl(), li = at?.closest("li");
+  if (f === "bold" || f === "italic" || f === "strikeThrough") document.execCommand(f);
+  else if (/^(p|h[1-3])$/.test(f)) document.execCommand("formatBlock", false, f);
+  else if (f === "quote") document.execCommand("formatBlock", false, at?.closest("blockquote") ? "p" : "blockquote");
+  else if (f === "ul" || f === "ol") {
+    const list = li?.parentElement, task = list?.querySelector(":scope > li > input[type=checkbox]");
+    // a checklist made a bullet list again: the boxes go, the list stays
+    if (f === "ul" && list?.tagName === "UL" && task) { for (const b of list.querySelectorAll(":scope > li > input[type=checkbox]")) { b.parentElement.classList.remove("task-list-item"); b.remove(); } ed.dispatchEvent(new Event("input")); }
+    else document.execCommand(f === "ul" ? "insertUnorderedList" : "insertOrderedList");
+  } else if (f === "task") {
+    if (!li || li.parentElement.tagName !== "UL") document.execCommand("insertUnorderedList");
+    const item = selEl()?.closest("li");
+    if (item) {
+      const box = item.querySelector(":scope > input[type=checkbox]");
+      if (box) box.remove(); else noteBoxIn(item);
+      item.classList.toggle("task-list-item", !box);
+      ed.dispatchEvent(new Event("input"));
+    }
+  } else if (f === "code") {
+    const c = at?.closest("code"), s = getSelection();
+    if (c && ed.contains(c)) { c.replaceWith(document.createTextNode(c.textContent)); ed.dispatchEvent(new Event("input")); }
+    else if (!s.isCollapsed) document.execCommand("insertHTML", false, `<code>${esc(s.toString())}</code>`);
+  }
+  noteBarState(ed);
+}
+const NOTE_RULES = [[/^#$/, "h1"], [/^##$/, "h2"], [/^###$/, "h3"], [/^[-*+]$/, "ul"], [/^1[.)]$/, "ol"], [/^\[ ?\]$/, "task"], [/^>$/, "quote"]];
+function noteRule(ed) {
+  const s = getSelection();
+  if (!s.isCollapsed || !s.rangeCount) return false;
+  const r = s.getRangeAt(0), at = selEl();
+  if (!ed.contains(at) || at.closest("li, pre, code, h1, h2, h3, h4, blockquote")) return false;
+  const pre = document.createRange();
+  const line = at.closest("p, div");
+  pre.selectNodeContents(line && line !== ed && ed.contains(line) ? line : ed); pre.setEnd(r.startContainer, r.startOffset);
+  const f = NOTE_RULES.find(([re]) => re.test(pre.toString()))?.[1];
+  if (!f) return false;
+  s.removeAllRanges(); s.addRange(pre);
+  document.execCommand("delete");
+  noteFormat(ed, f);
+  return true;
+}
+function noteBarState(ed) {
+  const bar = ed.parentElement?.querySelector(".note-fmt");
+  if (!bar) return;
+  const at = ed.contains(selEl()) ? selEl() : null, li = at?.closest("li"), list = li?.parentElement?.tagName;
+  const task = !!li?.querySelector(":scope > input[type=checkbox]");
+  const on = { bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"), strikeThrough: document.queryCommandState("strikeThrough"),
+    ul: list === "UL" && !task, ol: list === "OL", task, quote: !!at?.closest("blockquote"), code: !!at?.closest("code"), link: !!at?.closest("a") };
+  for (const b of bar.querySelectorAll("[data-fmt]")) b.classList.toggle("on", !!on[b.dataset.fmt]);
+  const h = at?.closest("h1, h2, h3")?.tagName.toLowerCase();
+  bar.querySelector(".note-fmt-blk b").textContent = NOTE_BLOCKS.find(([t]) => t === h)?.[1] || "Text";
+}
+document.addEventListener("selectionchange", () => { const ed = document.activeElement; if (ed?.classList?.contains("orch-sticky-ed")) noteBarState(ed); });
+const noteBar = () => `<div class="note-fmt" role="toolbar" aria-label="Format">
+    <button type="button" class="note-fmt-blk" data-fmtm="block" title="Paragraph style" aria-label="Paragraph style"><b>Text</b>${icon("fold", 11)}</button><i></i>
+    <button type="button" data-fmt="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
+    <button type="button" data-fmt="italic" title="Italic (Ctrl+I)" aria-label="Italic"><em>I</em></button>
+    <button type="button" data-fmt="strikeThrough" title="Strikethrough (Ctrl+Shift+X)" aria-label="Strikethrough"><s>S</s></button><i></i>
+    <button type="button" data-fmt="ul" title="Bullet list (- space)" aria-label="Bullet list">${icon("bullets", 15)}</button>
+    <button type="button" data-fmt="ol" title="Numbered list (1. space)" aria-label="Numbered list">${icon("numbers", 15)}</button>
+    <button type="button" data-fmt="task" title="Checklist ([] space)" aria-label="Checklist">${icon("checks", 15)}</button><i class="opt"></i>
+    <button type="button" class="opt" data-fmt="quote" title="Quote (> space)" aria-label="Quote">${icon("quote", 15)}</button>
+    <button type="button" class="opt" data-fmt="code" title="Code (Ctrl+E)" aria-label="Code">${icon("code", 15)}</button>
+    <button type="button" data-fmt="link" title="Link (Ctrl+K)" aria-label="Link">${icon("link", 14)}</button>
+    <input class="note-url" type="text" spellcheck="false" autocomplete="off" placeholder="Paste a link, then Enter" aria-label="Link address">
+  </div>`;
+// The link field takes the bar's place; Enter links the selection (or adds the address as its own text), empty unlinks.
+function noteLink(ed, bar, settle) {
+  const s = getSelection(), range = s.rangeCount && ed.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null, a = selEl()?.closest("a");
+  const inp = bar.querySelector(".note-url");
+  bar.classList.add("url"); inp.value = a?.getAttribute("href") || ""; inp.focus(); inp.select();
+  const back = () => { bar.classList.remove("url"); inp.onkeydown = inp.onblur = null; };
+  inp.onkeydown = (e) => {
+    if (e.key !== "Enter" && e.key !== "Escape") return;
+    e.preventDefault(); e.stopPropagation();
+    const url = inp.value.trim(), href = /^([a-z][\w+.-]*:|\/|#)/i.test(url) ? url : `https://${url}`;
+    back(); ed.focus();
+    if (range) { s.removeAllRanges(); s.addRange(range); }
+    if (e.key === "Escape") return;
+    if (!url) { if (a) { s.selectAllChildren(a); document.execCommand("unlink"); } }
+    else if (a && s.isCollapsed) { a.setAttribute("href", href); ed.dispatchEvent(new Event("input")); }
+    else if (s.isCollapsed) document.execCommand("insertHTML", false, `<a href="${esc(href)}">${esc(url)}</a>`);
+    else document.execCommand("createLink", false, href);
+  };
+  inp.onblur = (e) => { if (e.relatedTarget !== ed) { back(); settle(); } };
+}
+function bindSticky(ed, p) {
+  document.execCommand("defaultParagraphSeparator", false, "p");
+  const bar = ed.parentElement.querySelector(".note-fmt");
+  // Leaving the note shows it as markdown renders it (what you typed as **this** turns bold); the scroll stays.
+  const settle = () => { ed.md = null; stickyRender(ed, p.text || ""); };
+  ed.oninput = (e) => {
+    const li = e?.inputType === "insertParagraph" && selEl()?.closest("li.task-list-item"); // Enter in a checklist: the next item is a task too
+    if (li && !li.querySelector(":scope > input[type=checkbox]")) noteBoxIn(li);
+    p.text = stickyMd(ed); ed.md = p.text; ed.classList.toggle("empty", !p.text); delete p.openedBy; saveCanvasSoon(); }; // typed in by the user: theirs now, it stays when its agent goes
+  ed.onblur = (e) => { if (!bar.contains(e.relatedTarget)) settle(); };
+  ed.onpaste = (e) => { const t = e.clipboardData?.getData("text/plain"); if (t == null) return; e.preventDefault(); document.execCommand("insertText", false, t); }; // as text: markdown in it renders on leaving
+  ed.onclick = (e) => { // Ctrl+click opens a link (a plain click puts the caret in it)
+    const a = e.target.closest("a[href]");
+    if (a && (e.ctrlKey || e.metaKey) && /^(https?:|mailto:)/i.test(a.getAttribute("href"))) { e.preventDefault(); window.open(a.href, "_blank", "noopener"); }
+  };
+  ed.addEventListener("change", (e) => { if (e.target.type === "checkbox") ed.oninput(); }); // a box ticked without editing
+  ed.addEventListener("mousedown", (e) => { if (e.target.type === "checkbox") e.preventDefault(); }); // ticking doesn't move the focus
+  ed.onkeydown = (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); ed.blur(); return; }
+    if (e.key === " " && !e.ctrlKey && !e.metaKey && noteRule(ed)) { e.preventDefault(); return; }
+    const quote = e.key === "Enter" && !e.shiftKey && !selEl()?.closest("li") && selEl()?.closest("blockquote");
+    const qline = quote && ([selEl().closest("p, div, h1, h2, h3")].find((x) => x && quote.contains(x)) || quote);
+    if (quote && !qline.textContent.trim()) { // Enter on an empty quote line ends the quote: the line moves out, under it
+      e.preventDefault();
+      const line = document.createElement("p"), rest = document.createElement("blockquote");
+      line.append(document.createElement("br"));
+      if (qline === quote) quote.replaceWith(line);
+      else { while (qline.nextSibling) rest.append(qline.nextSibling); qline.remove(); quote.after(line, ...(rest.firstChild ? [rest] : [])); }
+      const r = document.createRange(); r.setStart(line, 0); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);
+      ed.oninput(); noteBarState(ed); return;
+    }
+    const task = e.key === "Enter" && !e.shiftKey && selEl()?.closest("li.task-list-item");
+    if (task && !task.textContent.trim() && !task.querySelector("ul, ol")) { // the box alone: the browser's own "empty item" ends the list
+      task.replaceChildren(document.createElement("br")); task.classList.remove("task-list-item");
+      const r = document.createRange(); r.setStart(task, 0); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);
+    }
+    if (e.key === "Tab" && selEl()?.closest("li")) { e.preventDefault(); document.execCommand(e.shiftKey ? "outdent" : "indent"); return; }
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const f = e.altKey ? { Digit0: "p", Digit1: "h1", Digit2: "h2", Digit3: "h3" }[e.code]
+      : e.shiftKey ? { KeyX: "strikeThrough", Digit7: "ol", Digit8: "ul", Digit9: "task" }[e.code] : { KeyB: "bold", KeyI: "italic", KeyE: "code", KeyK: "link", KeyU: "" }[e.code];
+    if (f === undefined) return;
+    e.preventDefault(); e.stopPropagation();
+    if (f === "link") noteLink(ed, bar, settle); else if (f) noteFormat(ed, f);
+  };
+  // The bar never takes the focus from the text, so the selection it formats stays.
+  bar.addEventListener("mousedown", (e) => { if (!e.target.closest(".note-url")) e.preventDefault(); });
+  bar.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.fmt === "link") return noteLink(ed, bar, settle);
+    if (b.dataset.fmt) return noteFormat(ed, b.dataset.fmt);
+    const h = selEl()?.closest("h1, h2, h3")?.tagName.toLowerCase() || "p";
+    ctxAt(b, NOTE_BLOCKS.map(([t, n]) => ({ label: n, on: t === h, run: () => noteFormat(ed, t) })));
+    ctxEl?.addEventListener("mousedown", (ev) => ev.preventDefault());
+  });
 }
 
 // The real Excalidraw, bundled by the server on first use (/vendor/excalidraw.js).
@@ -4306,12 +4544,40 @@ async function retryTask(taskId, model, paneKeyStr, opts = {}) {
 // A name the user gave the card (right-click › Rename) wins over the title it would show.
 // A note's color (soft tints of the theme's own palette) and text size, kept on the pane.
 const NOTE_TONES = [["", "Sand", "var(--accent)"], ["yellow", "Yellow", "var(--p5)"], ["green", "Green", "var(--p4)"], ["blue", "Blue", "var(--p2)"], ["violet", "Violet", "var(--p3)"], ["rose", "Rose", "var(--p6)"]];
-const NOTE_SIZES = [["s", "Small"], ["", "Medium"], ["l", "Large"]];
+const NOTE_SIZES = [["s", "Small"], ["", "Medium"], ["l", "Large"], ["xl", "Huge"]];
+const NOTE_FONTS = [["", "Sans"], ["serif", "Serif"], ["mono", "Mono"], ["hand", "Hand"]];
+const NOTE_SPACING = [["tight", "Compact"], ["", "Normal"], ["loose", "Airy"]];
+const NOTE_LOOK = ["tone", "size", "font", "lh"]; // kept on the pane, shown as data-* on the card (app.css)
 function noteStyle(key, patch) {
   const p = orchPanes.find((x) => paneKey(x) === key);
   if (!p) return;
   for (const [k, v] of Object.entries(patch)) if (v) p[k] = v; else delete p[k];
-  saveCanvas(); orchSigs.delete(key); orchPaint(true);
+  saveCanvas(); orchPaint();
+}
+// The note's style, all in one place under its Aa: font, size, spacing, color. It stays open while you try them.
+function noteDesign(btn, key) {
+  if (ctxFrom === btn) return ctxClose();
+  const p = orchPanes.find((x) => paneKey(x) === key);
+  if (!p) return;
+  ctxClose();
+  const m = document.createElement("div");
+  m.className = "ctx-menu note-design"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "Note style");
+  const row = (k, label, opts, cell) => `<div class="nd-sec"><h5>${label}</h5><div class="nd-row" role="radiogroup" aria-label="${label}">${opts.map(([v, n], i) =>
+    `<button type="button" class="nd-opt${(p[k] || "") === v ? " on" : ""}" role="radio" aria-checked="${(p[k] || "") === v}" data-k="${k}" data-v="${v}" title="${n}">${cell(v, n, i)}</button>`).join("")}</div></div>`;
+  const paint = () => {
+    m.style.setProperty("--note", NOTE_TONES.find(([t]) => t === (p.tone || ""))[2]);
+    m.innerHTML = row("font", "Font", NOTE_FONTS, (v, n) => `<b data-font="${v}">Aa</b><small>${n}</small>`)
+      + row("size", "Size", NOTE_SIZES, (v, n, i) => `<b style="font-size:${11 + i * 3}px">A</b>`)
+      + row("lh", "Spacing", NOTE_SPACING, (v, n) => n)
+      + row("tone", "Color", NOTE_TONES, (v, n, i) => `<i style="background:${NOTE_TONES[i][2]}"></i>`);
+  };
+  paint();
+  m.onclick = (e) => { const b = e.target.closest(".nd-opt"); if (!b) return; noteStyle(key, { [b.dataset.k]: b.dataset.v }); paint(); };
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = `${Math.round(Math.max(8, Math.min(r.right - w, innerWidth - w - 8)))}px`;
+  m.style.top = `${Math.round(r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - 6 - h) : r.bottom + 6)}px`;
+  ctxEl = m; ctxFrom = btn;
 }
 const winHead = (key, title0, sub, acts = "", title = orchPanes.find((x) => paneKey(x) === key)?.name || title0) => `<div class="win-title" title="${esc(title)}"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div><div class="orch-acts">${acts}<span class="win-ctl">
     <button type="button" class="btn orch-icon-btn" data-act="orch-collapse" data-key="${esc(key)}" title="Minimize to the title bar" aria-label="Minimize">${icon("minus", 12)}</button>
@@ -4538,7 +4804,7 @@ function addSticky(at) {
   const p = { kind: "sticky", id: String(++orchSeq), text: "" };
   if (!addAt(p, at)) return;
   saveCanvas();
-  setTimeout(() => $(`.orch-pane[data-key="${CSS.escape(paneKey(p))}"] .orch-sticky-input`)?.focus(), 80);
+  setTimeout(() => $(`.orch-pane[data-key="${CSS.escape(paneKey(p))}"] .orch-sticky-ed`)?.focus(), 80);
 }
 // `at`: a canvas point (the card's corner goes near it) or a drawn rect {x, y, w, h} (the card fills it).
 const addAt = (p, at) => (at?.w ? addPane(Object.assign(p, { x: Math.round(at.x), y: Math.round(at.y), w: Math.round(at.w), h: Math.round(at.h) })) : addPane(p, at?.x, at?.y));
@@ -4664,7 +4930,7 @@ addEventListener("hashchange", () => endDraw());
 // starts a new session of the same agent; notes, tasks and sessions are one card each, so they have none.
 let canvasClip = null;
 function paneSpec(p) {
-  if (p.kind === "sticky") return { kind: "sticky", text: p.text || "", name: p.name, tone: p.tone, size: p.size, w: p.w, h: p.h };
+  if (p.kind === "sticky") return { kind: "sticky", text: p.text || "", name: p.name, tone: p.tone, size: p.size, font: p.font, lh: p.lh, w: p.w, h: p.h };
   if (p.kind === "browser") return { kind: "browser", url: p.url || "", zoom: p.zoom, mobile: p.mobile, w: p.w, h: p.h };
   if (p.kind === "terminal") return { kind: "terminal", shell: p.shell || "", cwd: p.cwd || "", agent: p.run?.agent || "", fontSize: p.fontSize, w: p.w, h: p.h };
   return null;
@@ -4675,7 +4941,7 @@ function placeSpec(s, at) {
     : s.kind === "browser" ? { kind: "browser", id: `br${++orchSeq}`, url: s.url, ...(s.zoom ? { zoom: s.zoom } : {}), ...(s.mobile ? { mobile: true } : {}) }
     : { kind: "terminal", id: `term_${Date.now()}`, shell: s.shell, cwd: s.cwd, ...(S.runners?.find((r) => r.id === s.agent)?.tui ? { run: newTuiRun(s.agent) } : {}) };
   Object.assign(p, { w: s.w, h: s.h }, s.fontSize ? { fontSize: s.fontSize } : {});
-  if (s.kind === "sticky") for (const k of ["name", "tone", "size"]) if (s[k]) p[k] = s[k];
+  if (s.kind === "sticky") for (const k of ["name", ...NOTE_LOOK]) if (s[k]) p[k] = s[k];
   if (addPane(p, at?.x, at?.y)) { saveCanvas(); focusPane(paneKey(p), !!at); }
 }
 function toggleLink(a, b) {
@@ -4772,7 +5038,9 @@ function paneMenu(key, cx, cy) {
     !term && picked && { label: "Copy", ic: "copy", run: () => copyText(picked) },
     p.kind === "sticky" && { label: "Copy text", ic: "copy", off: !p.text, run: () => copyText(p.text) },
     p.kind === "sticky" && { label: "Color", ic: "canvasBg", sub: NOTE_TONES.map(([t, n, c]) => ({ label: n, tint: c, on: (p.tone || "") === t, run: () => noteStyle(key, { tone: t }) })) },
+    p.kind === "sticky" && { label: "Font", ic: "type", sub: NOTE_FONTS.map(([f, n]) => ({ label: n, on: (p.font || "") === f, run: () => noteStyle(key, { font: f }) })) },
     p.kind === "sticky" && { label: "Text size", ic: "edit", sub: NOTE_SIZES.map(([z, n]) => ({ label: n, on: (p.size || "") === z, run: () => noteStyle(key, { size: z }) })) },
+    p.kind === "sticky" && { label: "Spacing", ic: "menu", sub: NOTE_SPACING.map(([l, n]) => ({ label: n, on: (p.lh || "") === l, run: () => noteStyle(key, { lh: l }) })) },
     p.kind === "note" && { label: "Open in the reader", ic: "book", run: () => { location.hash = `#/n/${encodeURIComponent(p.id)}`; } },
     (p.kind === "task" || p.kind === "agent") && { label: "Open its page", ic: "ext", run: () => { location.hash = `#/${p.kind === "task" ? "t" : "a"}/${encodeURIComponent(p.id)}`; } },
     "-",
@@ -5088,31 +5356,21 @@ async function orchPaint(force) {
     }
     if (p.kind === "sticky") {
       p.w ??= 320; p.h ??= 220;
-      card.dataset.tone = p.tone || ""; card.dataset.size = p.size || "";
-      const sig = `sticky|${p.name}|${p.tone}|${p.size}|${orchPanes.length}|${orchMax}|${isFree}|${inCount}|${outCount}`;
+      for (const k of NOTE_LOOK) card.dataset[k] = p[k] || "";
+      const sig = `sticky|${p.name}|${orchPanes.length}|${orchMax}|${isFree}|${inCount}|${outCount}`;
       if (!force && orchSigs.get(key) === sig) return;
       orchSigs.set(key, sig);
-      // A note's bar is its title (double-click edits it) and, on hover, its color, text size and close.
-      const size = NOTE_SIZES.find((x) => x[0] === (p.size || ""));
-      card.querySelector(".orch-head").innerHTML = winHead(key, "", "", `${paneBtns}<span class="note-tones">${NOTE_TONES.map(([t, n, c]) => `<button type="button" class="note-tone ${(p.tone || "") === t ? "on" : ""}" style="--note:${c}" data-act="note-style" data-key="${esc(key)}" data-tone="${t}" title="${n}" aria-label="Color: ${n}"></button>`).join("")}</span>
-          <button type="button" class="btn orch-icon-btn note-size" data-act="note-style" data-key="${esc(key)}" data-size="${NOTE_SIZES[(NOTE_SIZES.indexOf(size) + 1) % NOTE_SIZES.length][0]}" title="Text size: ${size[1]}" aria-label="Text size: ${size[1]}">Aa</button>`);
+      // A note's bar is its title (double-click edits it) and, on hover, its style (Aa) and close.
+      card.querySelector(".orch-head").innerHTML = winHead(key, "", "", `${paneBtns}<button type="button" class="btn orch-icon-btn note-aa" data-act="note-design" data-key="${esc(key)}" title="Font, size, spacing and color" aria-label="Note style">Aa</button>`);
       card.querySelector(".orch-needs").innerHTML = "";
       const feed = card.querySelector(".orch-feed");
-      // Read as markdown; a click (not on a link) edits the text, leaving the field shows it rendered again.
-      let ta = feed.querySelector(".orch-sticky-input");
-      if (!ta) {
-        feed.innerHTML = `<div class="orch-sticky-wrap"><div class="orch-sticky-view prose" title="Click to edit"></div><textarea class="orch-sticky-input" spellcheck="false" placeholder="Write in markdown. Wire it to an agent and it becomes context.">${esc(p.text || "")}</textarea></div>`;
-        ta = feed.querySelector(".orch-sticky-input");
-        const view = feed.querySelector(".orch-sticky-view");
-        ta.oninput = () => { p.text = ta.value; delete p.openedBy; saveCanvasSoon(); }; // typed in by the user: theirs now, it stays when its agent goes
-        ta.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); ta.blur(); } };
-        ta.onblur = () => stickyShow(view, ta, p.text);
-        view.onclick = (e) => { if (e.target.closest("a")) return; view.hidden = true; ta.hidden = false; ta.focus(); };
-        stickyShow(view, ta, p.text);
-      } else if (document.activeElement !== ta) {
-        ta.value = p.text || "";
-        stickyShow(feed.querySelector(".orch-sticky-view"), ta, p.text);
+      let ed = feed.querySelector(".orch-sticky-ed");
+      if (!ed) {
+        feed.innerHTML = `<div class="orch-sticky-wrap"><div class="orch-sticky-ed" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Note" data-ph="Write here. Wire it to an agent and it becomes context."></div>${noteBar()}</div>`;
+        ed = feed.querySelector(".orch-sticky-ed");
+        bindSticky(ed, p);
       }
+      stickyRender(ed, p.text || "");
       if (form) form.style.display = "none";
       return;
     }
@@ -6121,7 +6379,7 @@ const ACTIONS = {
     addPane(item);
   },
   "orch-max": (el) => toggleMax(el.dataset.key),
-  "note-style": (el) => noteStyle(el.dataset.key, el.dataset.size !== undefined ? { size: el.dataset.size } : { tone: el.dataset.tone }),
+  "note-design": (el) => noteDesign(el, el.dataset.key),
   "orch-unpin": async (el) => {
     const k = el.dataset.key;
     if (!(await closeLiveOk([k]))) return;

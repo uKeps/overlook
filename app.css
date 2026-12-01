@@ -1168,8 +1168,8 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
    the text size setting scales that (--fs-k); paddings are in em, so the whole sheet scales with it.
    Color and size live on the pane (data-tone, data-size). */
 .orch-pane[data-kind="sticky"] {
-  --note: var(--accent); --fs-k: 1;
-  --fs: clamp(12px, calc(var(--fs-k) * (8px + 2cqi)), 40px);
+  --note: var(--accent); --fs-k: 1; --font-k: 1; --note-font: var(--body); --note-lh: 1.55; --note-gap: .6em;
+  --fs: clamp(12px, calc(var(--fs-k) * var(--font-k) * (8px + 2cqi)), 44px);
   --win-bg: color-mix(in srgb, var(--note) 8%, color-mix(in srgb, var(--surface) 86%, #000));
   --frame: color-mix(in srgb, var(--note) 14%, rgba(255, 255, 255, .05));
   border-color: var(--frame); border-radius: 12px;
@@ -1185,41 +1185,115 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-pane[data-tone="rose"] { --note: var(--p6); }
 .orch-pane[data-size="s"] { --fs-k: .86; }
 .orch-pane[data-size="l"] { --fs-k: 1.2; }
+.orch-pane[data-size="xl"] { --fs-k: 1.5; }
+/* a font's own size: a handwriting face reads small and a monospace wide at the same px */
+.orch-pane[data-font="serif"], [data-font="serif"] { --note-font: "Newsreader", "Iowan Old Style", Georgia, serif; --font-k: 1.08; }
+.orch-pane[data-font="mono"], [data-font="mono"] { --note-font: var(--mono); --font-k: .9; }
+.orch-pane[data-font="hand"], [data-font="hand"] { --note-font: "Caveat", "Segoe Print", "Bradley Hand", cursive; --font-k: 1.3; }
+.orch-pane[data-lh="tight"] { --note-lh: 1.35; --note-gap: .3em; }
+.orch-pane[data-lh="loose"] { --note-lh: 1.85; --note-gap: 1em; }
 /* the bar: no window chrome, just the title (left, in the note's type) and, on hover, the note's tools */
 .orch-pane[data-kind="sticky"] > .orch-head { height: max(34px, calc(var(--fs) * 2.6)); padding: 0 6px 0 calc(var(--fs) * 1.15); background: transparent; border-bottom: 0; border-radius: 12px 12px 0 0; }
 .orch-pane[data-kind="sticky"].collapsed > .orch-head { height: 100%; }
 .orch-pane[data-kind="sticky"] .win-ctl > :not(.win-close) { display: none; }
-.orch-pane[data-kind="sticky"] .win-title { font: 600 calc(var(--fs) * 1.06)/1.25 var(--display); color: color-mix(in srgb, var(--note) 25%, var(--ink)); letter-spacing: -.005em; }
+.orch-pane[data-kind="sticky"] .win-title { font: 600 calc(var(--fs) * 1.06)/1.25 var(--note-font); color: color-mix(in srgb, var(--note) 25%, var(--ink)); letter-spacing: -.005em; }
 .orch-pane[data-kind="sticky"] .win-title b:empty::before { content: "Untitled"; font-weight: 500; color: var(--faint); opacity: 0; transition: opacity .15s var(--ease); }
 .orch-pane[data-kind="sticky"]:is(:hover, .active) .win-title b:empty::before { opacity: .55; }
 .orch-pane[data-kind="sticky"] .win-rename { width: 100%; height: 1.6em; font: inherit; color: inherit; }
 .orch-pane[data-kind="sticky"] .orch-acts { flex: none; margin-left: 6px; transform: translateY(-2px); transition: opacity .16s var(--ease), transform .16s var(--ease); }
 .orch-pane[data-kind="sticky"]:is(:hover, .active, :focus-within) .orch-acts { opacity: 1; transform: none; }
-.note-tones { display: flex; align-items: center; gap: 5px; padding: 0 6px 0 2px; }
-.note-tone {
-  width: 12px; height: 12px; border-radius: 50%; background: var(--note); opacity: .7;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); transition: opacity .15s var(--ease), transform .15s var(--ease), box-shadow .15s var(--ease);
-}
-.note-tone:hover { opacity: 1; transform: scale(1.15); }
-.note-tone.on { opacity: 1; box-shadow: 0 0 0 1.5px var(--win-bg), 0 0 0 3px color-mix(in srgb, var(--note) 70%, transparent); }
-.orch-acts .note-size { font: 600 11px var(--display); letter-spacing: .01em; }
-@container pane (max-width: 330px) { .note-tones { gap: 3px; padding: 0 3px 0 0; } .note-tone { width: 10px; height: 10px; } }
+.orch-acts .note-aa { font: 600 12px var(--display); letter-spacing: .01em; }
 .orch-pane[data-kind="sticky"] .orch-feed { padding: 0; gap: 0; }
-.orch-sticky-wrap { height: 100%; display: flex; flex-direction: column; }
-.orch-sticky-view, .orch-sticky-input { flex: 1; min-height: 0; padding: 0 1.15em 1.1em; font: 400 var(--fs)/1.55 var(--body); color: color-mix(in srgb, var(--ink) 86%, transparent); }
-.orch-sticky-view { overflow-y: auto; cursor: text; scrollbar-width: thin; }
-.orch-sticky-view > * + * { margin-top: .6em; }
-.orch-sticky-view :is(h1, h2, h3) { font: 600 1em/1.35 var(--display); color: var(--ink); margin-top: 1em; }
-.orch-sticky-view > :first-child { margin-top: 0; }
-.orch-sticky-view :is(ul, ol) { padding-left: 1.2em; }
-.orch-sticky-view li + li { margin-top: .2em; }
-.orch-sticky-view a { color: color-mix(in srgb, var(--note) 75%, var(--ink)); border-bottom-color: color-mix(in srgb, var(--note) 35%, transparent); }
-.orch-sticky-view code { font-size: .9em; padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, .06); }
-.orch-sticky-view blockquote { padding-left: .8em; border-left: 2px solid color-mix(in srgb, var(--note) 45%, transparent); color: var(--muted); }
-.orch-sticky-input { width: 100%; resize: none; border: 0; outline: none; background: transparent; }
-.orch-sticky-input:focus { background: transparent; border: 0 !important; box-shadow: none; }
-.orch-sticky-input::placeholder { color: var(--faint); }
-.orch-sticky-view[hidden], .orch-sticky-input[hidden] { display: none; }
+/* The text: the note's markdown, rendered and edited in place (one surface: the scroll stays put). A line break is a
+   line break, as in the markdown an agent writes; font, size and spacing are the card's. */
+.orch-sticky-wrap { position: relative; height: 100%; display: flex; flex-direction: column; }
+.orch-sticky-ed {
+  position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: .1em 1.15em 1.1em; outline: none; cursor: text;
+  font: 400 var(--fs)/var(--note-lh) var(--note-font); color: color-mix(in srgb, var(--ink) 86%, transparent);
+  overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--note) 30%, transparent) transparent;
+  caret-color: color-mix(in srgb, var(--note) 70%, var(--ink));
+}
+.orch-sticky-ed::selection, .orch-sticky-ed ::selection { background: color-mix(in srgb, var(--note) 32%, transparent); }
+.orch-sticky-ed.empty::before { content: attr(data-ph); position: absolute; left: 1.15em; right: 1.15em; color: var(--faint); pointer-events: none; }
+.orch-sticky-ed :is(p, li, td, th, h1, h2, h3, h4, h5, h6) { white-space: pre-line; }
+.orch-sticky-ed > * + *, .orch-sticky-ed blockquote > * + * { margin-top: var(--note-gap); }
+.orch-sticky-ed :is(h1, h2, h3, h4, h5, h6) { font-family: inherit; color: var(--ink); letter-spacing: -.01em; }
+.orch-sticky-ed h1 { font-size: 1.5em; font-weight: 650; line-height: 1.2; }
+.orch-sticky-ed h2 { font-size: 1.22em; font-weight: 620; line-height: 1.25; }
+.orch-sticky-ed :is(h3, h4, h5, h6) { font-size: 1.04em; font-weight: 620; line-height: 1.35; }
+.orch-sticky-ed > :is(h1, h2, h3) + * { margin-top: calc(var(--note-gap) * .6); }
+.orch-sticky-ed > * + :is(h1, h2, h3) { margin-top: calc(var(--note-gap) + .5em); }
+.orch-sticky-ed > :first-child { margin-top: 0; }
+.orch-sticky-ed :is(b, strong) { font-weight: 650; color: var(--ink); }
+.orch-sticky-ed :is(s, del, strike) { color: var(--muted); text-decoration: line-through; text-decoration-thickness: .08em; }
+.orch-sticky-ed :is(ul, ol) { padding-left: 1.3em; }
+.orch-sticky-ed :is(ul, ol) :is(ul, ol) { margin-top: .2em; }
+.orch-sticky-ed li + li { margin-top: .2em; }
+.orch-sticky-ed li::marker { color: color-mix(in srgb, var(--note) 70%, var(--muted)); }
+/* a checklist: the box sits in the bullet's place; a ticked item fades */
+.orch-sticky-ed li.task-list-item { list-style: none; position: relative; }
+.orch-sticky-ed .task-list-item-checkbox {
+  appearance: none; position: absolute; left: -1.3em; top: calc((var(--note-lh) * 1em - .95em) / 2); width: .95em; height: .95em; margin: 0;
+  border: 1.5px solid color-mix(in srgb, var(--note) 55%, var(--muted)); border-radius: .25em; cursor: pointer;
+  transition: background-color .15s var(--ease), border-color .15s var(--ease);
+}
+.orch-sticky-ed .task-list-item-checkbox:hover { border-color: var(--note); }
+.orch-sticky-ed .task-list-item-checkbox:checked {
+  background: var(--note) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 72% no-repeat;
+  border-color: var(--note);
+}
+.orch-sticky-ed li.task-list-item:has(> .task-list-item-checkbox:checked) { color: var(--faint); }
+.orch-sticky-ed li.task-list-item:has(> .task-list-item-checkbox:checked) > :is(ul, ol) { color: color-mix(in srgb, var(--ink) 86%, transparent); }
+.orch-sticky-ed a { color: color-mix(in srgb, var(--note) 75%, var(--ink)); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--note) 40%, transparent); text-underline-offset: .18em; cursor: text; }
+.orch-sticky-ed code { font: .88em var(--mono); padding: .08em .35em; border-radius: .3em; background: color-mix(in srgb, var(--note) 10%, rgba(255, 255, 255, .05)); }
+.orch-sticky-ed pre { padding: .7em .85em; border-radius: .5em; background: rgba(0, 0, 0, .28); overflow-x: auto; white-space: pre; font: .85em/1.5 var(--mono); }
+.orch-sticky-ed pre code { background: none; padding: 0; font-size: 1em; }
+.orch-sticky-ed blockquote { padding: .1em 0 .1em .85em; border-left: 2px solid color-mix(in srgb, var(--note) 55%, transparent); color: var(--muted); }
+.orch-sticky-ed hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--note) 20%, var(--line)); margin: calc(var(--note-gap) + .4em) 0; }
+.orch-sticky-ed table { border-collapse: collapse; width: 100%; font-size: .92em; }
+.orch-sticky-ed :is(th, td) { border-bottom: 1px solid var(--line); padding: .3em .5em; text-align: left; }
+.orch-sticky-ed img { max-width: 100%; border-radius: .4em; }
+/* The format bar: under the text while you write in it, and gone (with the room it keeps) once you leave */
+.orch-sticky-wrap:focus-within .orch-sticky-ed { padding-bottom: 52px; scroll-padding-bottom: 52px; }
+.note-fmt {
+  position: absolute; left: 50%; bottom: 8px; z-index: 2; display: flex; align-items: center; gap: 1px; padding: 3px; max-width: calc(100% - 14px);
+  border-radius: 10px; border: 1px solid color-mix(in srgb, var(--note) 22%, rgba(255, 255, 255, .07));
+  background: color-mix(in srgb, var(--note) 9%, color-mix(in srgb, var(--surface) 94%, #000));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .42); font: 500 12px var(--body); white-space: nowrap;
+  opacity: 0; pointer-events: none; transform: translate(-50%, 6px); transition: opacity .22s var(--ease), transform .22s var(--ease);
+}
+.orch-sticky-wrap:focus-within .note-fmt { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+.note-fmt > button { flex: none; height: 26px; min-width: 26px; padding: 0 5px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 3px; color: var(--muted); transition: background-color .12s var(--ease), color .12s var(--ease); }
+.note-fmt > button:hover { background: rgba(255, 255, 255, .07); color: var(--ink); }
+.note-fmt > button.on { background: color-mix(in srgb, var(--note) 24%, transparent); color: var(--ink); }
+.note-fmt > button b, .note-fmt > button em, .note-fmt > button s { font: 600 13.5px var(--display); }
+.note-fmt > button em { font-family: "Newsreader", Georgia, serif; font-size: 15px; font-weight: 500; }
+.note-fmt .note-fmt-blk { padding: 0 6px 0 8px; color: var(--ink); }
+.note-fmt .note-fmt-blk b { font: 500 12px var(--body); }
+.note-fmt > i { flex: none; width: 1px; height: 16px; margin: 0 3px; background: rgba(255, 255, 255, .1); }
+.note-fmt .note-url { display: none; width: 230px; max-width: 100%; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: rgba(0, 0, 0, .25); color: var(--ink); font: 400 12.5px var(--body); outline: none; }
+.note-fmt.url > :not(.note-url) { display: none; }
+.note-fmt.url .note-url { display: block; }
+@container pane (max-width: 360px) { .note-fmt > button { min-width: 23px; padding: 0 3px; } .note-fmt > i { margin: 0 2px; } }
+@container pane (max-width: 300px) { .note-fmt > .opt { display: none; } }
+/* The style panel (Aa): font, size, spacing, color, each a row of choices you see before you pick */
+.ctx-menu.note-design { min-width: 0; width: 252px; padding: 10px 10px 12px; gap: 11px; }
+.nd-sec h5 { margin: 0 0 6px 2px; font: 500 11px var(--body); color: var(--faint); letter-spacing: .02em; text-transform: none; }
+.nd-row { display: flex; gap: 4px; }
+.nd-opt {
+  flex: 1 1 0; min-width: 0; height: 30px; border-radius: 8px; border: 1px solid transparent; background: rgba(255, 255, 255, .04);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--muted); font: 500 12px var(--body);
+  transition: background-color .12s var(--ease), border-color .12s var(--ease), color .12s var(--ease);
+}
+.nd-opt:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
+.nd-opt.on { border-color: color-mix(in srgb, var(--note) 60%, transparent); background: color-mix(in srgb, var(--note) 14%, transparent); color: var(--ink); }
+.nd-opt:focus-visible { outline: 2px solid color-mix(in srgb, var(--note) 70%, transparent); outline-offset: 1px; }
+.nd-opt b { font-weight: 500; line-height: 1; }
+.nd-opt b[data-font] { font: 500 calc(17px * var(--font-k, 1)) var(--note-font, var(--body)); }
+.nd-opt small { font: 400 10.5px var(--body); color: var(--faint); }
+.nd-opt.on small { color: var(--muted); }
+.nd-sec:first-child .nd-opt { height: 48px; }
+.nd-opt i { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
 
 /* ---------- The canvas chrome: small islands floating over it (Maestri-style) ----------
    ☰ top left (pages, search, layout), the tools top centre, the view bottom right; everything else is a right-click. */
