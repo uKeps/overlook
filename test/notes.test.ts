@@ -67,3 +67,11 @@ test("what editing leaves in the note (div, b, nbsp, nested lists, boxes, br) be
     + "<blockquote>quoted</blockquote><p>line a\nline b<br></p><p><b>outer <b>inner</b></b></p>";
   expect(stickyMd(dom(edited))).toBe("Some **bold** text\n\n- first\n  - nested\n- [x] done\n\n> quoted\n\nline a\nline b\n\n**outer inner**");
 });
+
+test("ticking a box flips only its own [ ] in the text, and gives up when the boxes don't match the text", () => {
+  const tickMd = new Function(`${js.match(/^function tickMd\([\s\S]*?^}/m)![0]}; return tickMd;`)();
+  const md = "# List\n\n* [ ] one\n  1. [X] two\n\n```\n- [ ] in code\n```\n\n- [ ] three";
+  expect(tickMd(md, 2, true, 3)).toBe(md.replace("- [ ] three", "- [x] three"));
+  expect(tickMd(md, 1, false, 3)).toBe(md.replace("[X] two", "[ ] two"));
+  expect(tickMd("> - [ ] quoted", 0, true, 1)).toBeNull();
+});

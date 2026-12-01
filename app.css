@@ -1208,7 +1208,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
    line break, as in the markdown an agent writes; font, size and spacing are the card's. */
 .orch-sticky-wrap { position: relative; height: 100%; display: flex; flex-direction: column; }
 .orch-sticky-ed {
-  position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: .1em 1.15em 1.1em; outline: none; cursor: text;
+  position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: .1em 1.15em 52px; scroll-padding-bottom: 52px; outline: none; cursor: text;
   font: 400 var(--fs)/var(--note-lh) var(--note-font); color: color-mix(in srgb, var(--ink) 86%, transparent);
   overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--note) 30%, transparent) transparent;
   caret-color: color-mix(in srgb, var(--note) 70%, var(--ink));
@@ -1245,6 +1245,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 }
 .orch-sticky-ed li.task-list-item:has(> .task-list-item-checkbox:checked) { color: var(--faint); }
 .orch-sticky-ed li.task-list-item:has(> .task-list-item-checkbox:checked) > :is(ul, ol) { color: color-mix(in srgb, var(--ink) 86%, transparent); }
+.orch-sticky-ed:not(:focus) a { cursor: pointer; }
 .orch-sticky-ed a { color: color-mix(in srgb, var(--note) 75%, var(--ink)); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--note) 40%, transparent); text-underline-offset: .18em; cursor: text; }
 .orch-sticky-ed code { font: calc(.88em / var(--font-k)) var(--mono); padding: .08em .35em; border-radius: .3em; background: color-mix(in srgb, var(--note) 10%, rgba(255, 255, 255, .05)); }
 .orch-sticky-ed pre { padding: .7em .85em; border-radius: .5em; background: rgba(0, 0, 0, .28); overflow-x: auto; white-space: pre; font: calc(.85em / var(--font-k))/1.5 var(--mono); }
@@ -1254,8 +1255,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-sticky-ed table { border-collapse: collapse; width: 100%; font-size: .92em; }
 .orch-sticky-ed :is(th, td) { border-bottom: 1px solid var(--line); padding: .3em .5em; text-align: left; }
 .orch-sticky-ed img { max-width: 100%; border-radius: .4em; }
-/* The format bar: under the text while you write in it, and gone (with the room it keeps) once you leave */
-.orch-sticky-wrap:focus-within .orch-sticky-ed { padding-bottom: 52px; scroll-padding-bottom: 52px; }
+/* The format bar: under the text while you write in it (the text keeps its room at the foot, so leaving doesn't move it) */
 .note-fmt {
   position: absolute; left: 50%; bottom: 8px; z-index: 2; display: flex; align-items: center; gap: 1px; padding: 3px; max-width: calc(100% - 14px);
   border-radius: 10px; border: 1px solid color-mix(in srgb, var(--note) 22%, rgba(255, 255, 255, .07));
@@ -1279,6 +1279,16 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .note-fmt.url .note-url { display: block; }
 @container pane (max-width: 360px) { .note-fmt > button { min-width: 23px; padding: 0 3px; } .note-fmt > i { margin: 0 2px; } }
 @container pane (max-width: 300px) { .note-fmt > .opt { display: none; } }
+/* Edit as markdown: the source over the note, in the note's colors */
+.orch-sticky-src {
+  display: none; position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; resize: none; border: 0 !important; outline: none; box-shadow: none !important;
+  padding: .1em 1.15em 1.1em; background: var(--win-bg); color: color-mix(in srgb, var(--ink) 90%, transparent);
+  font: 400 calc(var(--fs) * .82 / var(--font-k))/1.6 var(--mono); caret-color: var(--note); scrollbar-width: thin;
+}
+.orch-sticky-wrap.raw .orch-sticky-src { display: block; }
+.orch-sticky-wrap.raw :is(.orch-sticky-ed, .note-fmt) { visibility: hidden; }
+.nd-raw { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px; margin-top: -2px; border-radius: 8px; color: var(--muted); font: 500 12px var(--body); }
+.nd-raw:hover { background: rgba(255, 255, 255, .06); color: var(--ink); }
 /* the paragraph menu shows each style as it looks */
 .ctx-menu.note-blocks { min-width: 170px; }
 .note-blocks .ctx-ic { display: none; }

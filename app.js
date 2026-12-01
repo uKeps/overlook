@@ -1339,7 +1339,7 @@ function saveCanvas() {
 // moved card and a closed note undo in the order they happened. A snapshot per change (saveCanvas, the drawing's save);
 // changes 300 ms apart or less are one step. Switching canvases starts a fresh one.
 // ponytail: whole snapshots (the drawing's points included), 100 deep; diffs if a big drawing makes that heavy.
-const HIST_VOL = ["ctx", "doneAt", "keep", "url", "title", "icon", "draft", "tabs", "tab"]; // runtime state, not something you did
+const HIST_VOL = ["ctx", "doneAt", "keep", "url", "title", "icon", "draft", "tabs", "tab", "scroll"]; // runtime state, not something you did
 let histCur = null, histAt = 0, histPast = [], histNext = [];
 const histNow = () => JSON.stringify({ panes: orchPanes.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !HIST_VOL.includes(k)))), links: orchLinks, sketch: sketchEls });
 // reset: this canvas's state is where its history starts
@@ -1987,9 +1987,11 @@ async function stickyRender(ed, text = "") {
   if (ed.md === text) return;
   ed.want = text;
   let html = mdCache.get(text);
+  const plain = () => esc(text).split(/\n{2,}/).map((s) => `<p>${s}</p>`).join("");
+  if (html == null && text.length > 100_000) html = plain(); // past what /api/md renders: a cut render would be saved back cut
   if (html == null && text.trim()) {
     html = (await api("/api/md", { text }).catch(() => null))?.html;
-    if (html == null) html = esc(text).split(/\n{2,}/).map((s) => `<p>${s}</p>`).join(""); // server down: the plain text
+    if (html == null) html = plain(); // server down: the plain text
     else { if (mdCache.size > 200) mdCache.clear(); mdCache.set(text, html); }
   }
   if (ed.want !== text || document.activeElement === ed || !ed.isConnected) return; // while typing, the screen is the truth
@@ -1997,7 +1999,7 @@ async function stickyRender(ed, text = "") {
   ed.innerHTML = (html || "").trim().replace(/>\n+</g, "><");
   for (const b of ed.querySelectorAll("input[type=checkbox]")) noteBox(b);
   ed.md = text; ed.classList.toggle("empty", !text.trim());
-  ed.scrollTop = top;
+  ed.scrollTop = top || ed.p?.scroll || 0;
 }
 // A new item's box goes first, the caret after it (before it, typing would go in front and Enter carry it along).
 function noteBoxIn(li) {
@@ -2083,7 +2085,7 @@ const stickyMd = (ed) => mdBlocks(ed).trim();
 const NOTE_BLOCKS = [["p", "Text"], ["h1", "Title"], ["h2", "Heading"], ["h3", "Subheading"]];
 const selEl = () => { const n = getSelection().anchorNode; return n?.nodeType === 3 ? n.parentElement : n; };
 function noteFormat(ed, f) {
-  if (document.activeElement !== ed) ed.focus();
+  if (document.activeElement !== ed) ed.focus({ preventScroll: true });
   const at = selEl(), li = at?.closest("li");
   if (f === "bold" || f === "italic" || f === "strikeThrough") document.execCommand(f);
   else if (/^(p|h[1-3])$/.test(f)) document.execCommand("formatBlock", false, f);
@@ -2160,8 +2162,9 @@ function noteLink(ed, bar, settle) {
     if (e.key !== "Enter" && e.key !== "Escape") return;
     e.preventDefault(); e.stopPropagation();
     const url = inp.value.trim(), href = /^([a-z][\w+.-]*:|\/|#)/i.test(url) ? url : `https://${url}`;
-    back(); ed.focus();
+    back();
     if (range) { s.removeAllRanges(); s.addRange(range); }
+    ed.focus({ preventScroll: true });
     if (e.key === "Escape") return;
     if (!url) { if (a) { s.selectAllChildren(a); document.execCommand("unlink"); } }
     else if (a && s.isCollapsed) { a.setAttribute("href", href); ed.dispatchEvent(new Event("input")); }
@@ -2170,25 +2173,90 @@ function noteLink(ed, bar, settle) {
   };
   inp.onblur = (e) => { if (e.relatedTarget !== ed) { back(); settle(); } };
 }
+// The i-th "[ ]" / "[x]" of a checklist, flipped in the markdown (not in a code block); null when the boxes on screen
+// don't match the text's (a checklist in a quote, say): then the note is written back from the editor.
+function tickMd(text, i, on, count) {
+  let n = -1, fence = false;
+  const out = text.split("\n").map((l) => {
+    if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+    if (fence || !/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]/.test(l)) return l;
+    return ++n === i ? l.replace(/\[[ xX]\]/, on ? "[x]" : "[ ]") : l;
+  });
+  return n + 1 === count && i >= 0 && i < count ? out.join("\n") : null;
+}
+// Edit as markdown: the source itself, over the note, for what the editor doesn't do (a table's rows, a code block,
+// escapes). Leaving it shows the note rendered again, at the same place.
+function stickyRaw(key) {
+  const p = orchPanes.find((x) => paneKey(x) === key), ed = $(`.orch-pane[data-key="${CSS.escape(key)}"] .orch-sticky-ed`);
+  if (!p || !ed) return;
+  const wrap = ed.parentElement;
+  let ta = wrap.querySelector(".orch-sticky-src");
+  if (!ta) {
+    wrap.insertAdjacentHTML("afterbegin", '<textarea class="orch-sticky-src" spellcheck="false" aria-label="Note as markdown"></textarea>');
+    ta = wrap.querySelector(".orch-sticky-src");
+    ta.oninput = () => { p.text = ta.value; delete p.openedBy; saveCanvasSoon(); };
+    ta.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); ta.blur(); } };
+    ta.onblur = () => { wrap.classList.remove("raw"); stickyRender(ed, p.text || ""); };
+  }
+  const k = ed.scrollTop / Math.max(1, ed.scrollHeight - ed.clientHeight);
+  ta.value = p.text || ""; wrap.classList.add("raw");
+  const at = Math.round(k * ta.value.length);
+  ta.focus({ preventScroll: true }); ta.setSelectionRange(at, at);
+  ta.scrollTop = k * (ta.scrollHeight - ta.clientHeight);
+}
 function bindSticky(ed, p) {
   document.execCommand("defaultParagraphSeparator", false, "p");
   const bar = ed.parentElement.querySelector(".note-fmt");
   // Leaving the note shows it as markdown renders it (what you typed as **this** turns bold); the scroll stays.
   const settle = () => { ed.md = null; stickyRender(ed, p.text || ""); };
+  ed.p = p;
+  ed.onscroll = () => { const t = Math.round(ed.scrollTop); if (t) p.scroll = t; else delete p.scroll; saveCanvasSoon(); };
+  ed.onfocus = () => { ed.typed = false; };
   ed.oninput = (e) => {
+    if (e?.target?.type === "checkbox") return; // a tick is the change handler's (below)
     const li = e?.inputType === "insertParagraph" && selEl()?.closest("li.task-list-item"); // Enter in a checklist: the next item is a task too
     if (li && !li.querySelector(":scope > input[type=checkbox]")) noteBoxIn(li);
+    // a box only leads its item: one merged into another's text goes, an item whose box was deleted is a bullet again
+    for (const b of ed.querySelectorAll("li > input[type=checkbox]")) if ([...b.parentElement.childNodes].find((n) => n.nodeType !== 3 || n.nodeValue.trim()) !== b) b.remove();
+    for (const it of ed.querySelectorAll("li.task-list-item")) if (!it.querySelector(":scope > input[type=checkbox]")) it.classList.remove("task-list-item");
+    ed.typed = true; ed.want = null; // a render still on its way (from leaving) would undo this
     p.text = stickyMd(ed); ed.md = p.text; ed.classList.toggle("empty", !p.text); delete p.openedBy; saveCanvasSoon(); }; // typed in by the user: theirs now, it stays when its agent goes
   ed.onblur = (e) => { if (!bar.contains(e.relatedTarget)) settle(); };
-  ed.onpaste = (e) => { const t = e.clipboardData?.getData("text/plain"); if (t == null) return; e.preventDefault(); document.execCommand("insertText", false, t); }; // as text: markdown in it renders on leaving
-  ed.onclick = (e) => { // Ctrl+click opens a link (a plain click puts the caret in it)
-    const a = e.target.closest("a[href]");
-    if (a && (e.ctrlKey || e.metaKey) && /^(https?:|mailto:)/i.test(a.getAttribute("href"))) { e.preventDefault(); window.open(a.href, "_blank", "noopener"); }
+  // Copied as markdown, so bold, links and boxes come along when pasted back (here, in another note, to an agent).
+  ed.oncopy = ed.oncut = (e) => {
+    const sel = getSelection();
+    if (!sel.rangeCount || sel.isCollapsed) return;
+    const r = sel.getRangeAt(0), box = document.createElement("div"), list = r.commonAncestorContainer.nodeType === 1 && r.commonAncestorContainer.closest("ul, ol");
+    box.append(r.cloneContents());
+    if (list && box.querySelector(":scope > li")) { const l = document.createElement(list.tagName); l.append(...box.childNodes); box.append(l); } // items, in their list
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", mdBlocks(box).trim()); e.clipboardData.setData("text/html", box.innerHTML);
+    if (e.type === "cut") document.execCommand("delete");
   };
-  ed.addEventListener("change", (e) => { if (e.target.type === "checkbox") ed.oninput(); }); // a box ticked without editing
-  ed.addEventListener("mousedown", (e) => { if (e.target.type === "checkbox") e.preventDefault(); }); // ticking doesn't move the focus
+  ed.onpaste = (e) => { const t = e.clipboardData?.getData("text/plain"); if (t == null) return; e.preventDefault(); document.execCommand("insertText", false, t); }; // as text: markdown in it renders on leaving
+  // A link opens on a click, unless you're writing in the note: then a click puts the caret in it, and Ctrl+click opens.
+  ed.onclick = (e) => {
+    const a = e.target.closest("a[href]");
+    if (a && (e.ctrlKey || e.metaKey || ed.reading) && /^(https?:|mailto:)/i.test(a.getAttribute("href"))) { e.preventDefault(); window.open(a.href, "_blank", "noopener"); }
+  };
+  ed.addEventListener("mousedown", (e) => {
+    ed.reading = document.activeElement !== ed;
+    if (e.target.type === "checkbox" || (ed.reading && e.button === 0 && e.target.closest("a[href]"))) e.preventDefault(); // ticking, or following a link, doesn't start writing
+  });
+  // A box ticked while you're not writing flips its "[ ]" in the text: the rest of the note stays as it was written.
+  ed.addEventListener("change", (e) => {
+    if (e.target.type !== "checkbox") return;
+    const boxes = [...ed.querySelectorAll("li > input[type=checkbox]")], t = document.activeElement === ed ? null : tickMd(p.text || "", boxes.indexOf(e.target), e.target.checked, boxes.length);
+    if (t == null) return ed.oninput();
+    p.text = t; ed.md = t; ed.want = null; delete p.openedBy; saveCanvasSoon();
+  });
   ed.onkeydown = (e) => {
+    if (e.isComposing) return; // typing through an IME: its Enter and Esc are its own
     if (e.key === "Escape") { e.stopPropagation(); ed.blur(); return; }
+    // Undo before typing anything here is the canvas's (the browser's own history of this text is gone once you left it)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY") && !ed.typed) { e.preventDefault(); e.stopPropagation(); ed.blur(); histStep(e.code === "KeyZ" && !e.shiftKey); return; }
+    const own = (e.ctrlKey || e.metaKey) && e.key === "Enter" && selEl()?.closest("li")?.querySelector(":scope > input[type=checkbox]"); // Ctrl+Enter ticks the item
+    if (own) { e.preventDefault(); own.checked = !own.checked; ed.oninput(); return; }
     if (e.key === " " && !e.ctrlKey && !e.metaKey && noteRule(ed)) { e.preventDefault(); return; }
     const quote = e.key === "Enter" && !e.shiftKey && !selEl()?.closest("li") && selEl()?.closest("blockquote");
     const qline = quote && ([selEl().closest("p, div, h1, h2, h3")].find((x) => x && quote.contains(x)) || quote);
@@ -4131,7 +4199,7 @@ function bindCanvasInteractions(canvas) {
   // Right-click: a card's menu, or the canvas's (free canvas: opened on release, as right-drag pans). Text fields keep the
   // browser's own menu (spelling, paste).
   canvas.addEventListener("contextmenu", (e) => {
-    if (e.target.closest("textarea:not(.xterm-helper-textarea), input, .orch-sketch")) return; // Excalidraw has its own menu
+    if (e.target.closest("textarea:not(.xterm-helper-textarea), input, [contenteditable], .orch-sketch")) return; // Excalidraw has its own menu
     e.preventDefault();
     const card = e.target.closest(".orch-pane");
     if (card) paneMenu(card.dataset.key, e.clientX, e.clientY);
@@ -4572,10 +4640,15 @@ function noteDesign(btn, key) {
     m.innerHTML = row("font", "Font", NOTE_FONTS, (v, n) => `<b data-font="${v}">Aa</b><small>${n}</small>`)
       + row("size", "Size", NOTE_SIZES, (v, n, i) => `<b style="font-size:${11 + i * 3}px">A</b>`)
       + row("lh", "Spacing", NOTE_SPACING, (v, n) => n)
-      + row("tone", "Color", NOTE_TONES, (v, n, i) => `<i style="background:${NOTE_TONES[i][2]}"></i>`);
+      + row("tone", "Color", NOTE_TONES, (v, n, i) => `<i style="background:${NOTE_TONES[i][2]}"></i>`)
+      + `<button type="button" class="nd-raw">${icon("code", 13)} Edit as markdown</button>`;
   };
   paint();
-  m.onclick = (e) => { const b = e.target.closest(".nd-opt"); if (!b) return; noteStyle(key, { [b.dataset.k]: b.dataset.v }); paint(); };
+  m.onclick = (e) => {
+    const b = e.target.closest(".nd-opt");
+    if (b) { const { k, v } = b.dataset, kb = m.contains(document.activeElement); noteStyle(key, { [k]: v }); paint(); if (kb) m.querySelector(`[data-k="${k}"][data-v="${v}"]`)?.focus(); }
+    else if (e.target.closest(".nd-raw")) { ctxClose(); stickyRaw(key); }
+  };
   document.body.appendChild(m);
   // beside the card, not over it: the note shows each choice as you try it
   const c = (btn.closest(".orch-pane") || btn).getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
@@ -4583,6 +4656,7 @@ function noteDesign(btn, key) {
   m.style.left = `${Math.round(x)}px`;
   m.style.top = `${Math.round(Math.max(8, Math.min(c.top, innerHeight - h - 8)))}px`;
   ctxEl = m; ctxFrom = btn;
+  m.querySelector(".nd-opt.on")?.focus({ preventScroll: true });
 }
 const winHead = (key, title0, sub, acts = "", title = orchPanes.find((x) => paneKey(x) === key)?.name || title0) => `<div class="win-title" title="${esc(title)}"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div><div class="orch-acts">${acts}<span class="win-ctl">
     <button type="button" class="btn orch-icon-btn" data-act="orch-collapse" data-key="${esc(key)}" title="Minimize to the title bar" aria-label="Minimize">${icon("minus", 12)}</button>
@@ -5042,6 +5116,7 @@ function paneMenu(key, cx, cy) {
     term && { label: "Clear screen", ic: "clear", run: () => { term.clear(); term.focus(); } },
     !term && picked && { label: "Copy", ic: "copy", run: () => copyText(picked) },
     p.kind === "sticky" && { label: "Copy text", ic: "copy", off: !p.text, run: () => copyText(p.text) },
+    p.kind === "sticky" && { label: "Edit as markdown", ic: "code", run: () => stickyRaw(key) },
     p.kind === "sticky" && { label: "Color", ic: "canvasBg", sub: NOTE_TONES.map(([t, n, c]) => ({ label: n, tint: c, on: (p.tone || "") === t, run: () => noteStyle(key, { tone: t }) })) },
     p.kind === "sticky" && { label: "Font", ic: "type", sub: NOTE_FONTS.map(([f, n]) => ({ label: n, on: (p.font || "") === f, run: () => noteStyle(key, { font: f }) })) },
     p.kind === "sticky" && { label: "Text size", ic: "edit", sub: NOTE_SIZES.map(([z, n]) => ({ label: n, on: (p.size || "") === z, run: () => noteStyle(key, { size: z }) })) },
@@ -5362,6 +5437,8 @@ async function orchPaint(force) {
     if (p.kind === "sticky") {
       p.w ??= 320; p.h ??= 220;
       for (const k of NOTE_LOOK) card.dataset[k] = p[k] || "";
+      const ed0 = card.querySelector(".orch-sticky-ed");
+      if (ed0 && p.scroll && !ed0.scrollTop && !p.collapsed) ed0.scrollTop = p.scroll; // back from minimized: where it was
       const sig = `sticky|${p.name}|${orchPanes.length}|${orchMax}|${isFree}|${inCount}|${outCount}`;
       if (!force && orchSigs.get(key) === sig) return;
       orchSigs.set(key, sig);
