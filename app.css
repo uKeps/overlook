@@ -1219,12 +1219,12 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-sticky-ed > * + *, .orch-sticky-ed blockquote > * + * { margin-top: var(--note-gap); }
 .orch-sticky-ed :is(h1, h2, h3, h4, h5, h6) { font-family: inherit; color: var(--ink); letter-spacing: -.01em; }
 .orch-sticky-ed h1 { font-size: 1.5em; font-weight: 650; line-height: 1.2; }
-.orch-sticky-ed h2 { font-size: 1.22em; font-weight: 620; line-height: 1.25; }
-.orch-sticky-ed :is(h3, h4, h5, h6) { font-size: 1.04em; font-weight: 620; line-height: 1.35; }
+.orch-sticky-ed h2 { font-size: 1.22em; font-weight: 650; line-height: 1.25; }
+.orch-sticky-ed :is(h3, h4, h5, h6) { font-size: 1.1em; font-weight: 650; line-height: 1.35; }
 .orch-sticky-ed > :is(h1, h2, h3) + * { margin-top: calc(var(--note-gap) * .6); }
 .orch-sticky-ed > * + :is(h1, h2, h3) { margin-top: calc(var(--note-gap) + .5em); }
 .orch-sticky-ed > :first-child { margin-top: 0; }
-.orch-sticky-ed :is(b, strong) { font-weight: 650; color: var(--ink); }
+.orch-sticky-ed :is(b, strong) { font-weight: 600; color: var(--ink); }
 .orch-sticky-ed :is(s, del, strike) { color: var(--muted); text-decoration: line-through; text-decoration-thickness: .08em; }
 .orch-sticky-ed :is(ul, ol) { padding-left: 1.3em; }
 .orch-sticky-ed :is(ul, ol) :is(ul, ol) { margin-top: .2em; }
@@ -1233,7 +1233,8 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 /* a checklist: the box sits in the bullet's place; a ticked item fades */
 .orch-sticky-ed li.task-list-item { list-style: none; position: relative; }
 .orch-sticky-ed .task-list-item-checkbox {
-  appearance: none; position: absolute; left: -1.3em; top: calc((var(--note-lh) * 1em - .95em) / 2); width: .95em; height: .95em; margin: 0;
+  --box: calc(.9em / var(--font-k)); font-size: inherit !important; /* a form control keeps ~13px of its own; !important: the phone rule */
+  appearance: none; position: absolute; left: -1.3em; top: calc((var(--note-lh) * 1em - var(--box)) / 2); width: var(--box); height: var(--box); margin: 0;
   border: 1.5px solid color-mix(in srgb, var(--note) 55%, var(--muted)); border-radius: .25em; cursor: pointer;
   transition: background-color .15s var(--ease), border-color .15s var(--ease);
 }
@@ -1245,8 +1246,8 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-sticky-ed li.task-list-item:has(> .task-list-item-checkbox:checked) { color: var(--faint); }
 .orch-sticky-ed li.task-list-item:has(> .task-list-item-checkbox:checked) > :is(ul, ol) { color: color-mix(in srgb, var(--ink) 86%, transparent); }
 .orch-sticky-ed a { color: color-mix(in srgb, var(--note) 75%, var(--ink)); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--note) 40%, transparent); text-underline-offset: .18em; cursor: text; }
-.orch-sticky-ed code { font: .88em var(--mono); padding: .08em .35em; border-radius: .3em; background: color-mix(in srgb, var(--note) 10%, rgba(255, 255, 255, .05)); }
-.orch-sticky-ed pre { padding: .7em .85em; border-radius: .5em; background: rgba(0, 0, 0, .28); overflow-x: auto; white-space: pre; font: .85em/1.5 var(--mono); }
+.orch-sticky-ed code { font: calc(.88em / var(--font-k)) var(--mono); padding: .08em .35em; border-radius: .3em; background: color-mix(in srgb, var(--note) 10%, rgba(255, 255, 255, .05)); }
+.orch-sticky-ed pre { padding: .7em .85em; border-radius: .5em; background: rgba(0, 0, 0, .28); overflow-x: auto; white-space: pre; font: calc(.85em / var(--font-k))/1.5 var(--mono); }
 .orch-sticky-ed pre code { background: none; padding: 0; font-size: 1em; }
 .orch-sticky-ed blockquote { padding: .1em 0 .1em .85em; border-left: 2px solid color-mix(in srgb, var(--note) 55%, transparent); color: var(--muted); }
 .orch-sticky-ed hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--note) 20%, var(--line)); margin: calc(var(--note-gap) + .4em) 0; }
@@ -1260,22 +1261,30 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   border-radius: 10px; border: 1px solid color-mix(in srgb, var(--note) 22%, rgba(255, 255, 255, .07));
   background: color-mix(in srgb, var(--note) 9%, color-mix(in srgb, var(--surface) 94%, #000));
   box-shadow: 0 8px 22px rgba(0, 0, 0, .42); font: 500 12px var(--body); white-space: nowrap;
-  opacity: 0; pointer-events: none; transform: translate(-50%, 6px); transition: opacity .22s var(--ease), transform .22s var(--ease);
+  opacity: 0; pointer-events: none; transform: translate(-50%, 8px); transition: opacity var(--t3) var(--ease), transform var(--t4) var(--ease);
 }
 .orch-sticky-wrap:focus-within .note-fmt { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
 .note-fmt > button { flex: none; height: 26px; min-width: 26px; padding: 0 5px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 3px; color: var(--muted); transition: background-color .12s var(--ease), color .12s var(--ease); }
 .note-fmt > button:hover { background: rgba(255, 255, 255, .07); color: var(--ink); }
+.note-fmt > button:focus-visible { outline: 2px solid color-mix(in srgb, var(--note) 70%, transparent); outline-offset: -2px; border-radius: 7px; }
 .note-fmt > button.on { background: color-mix(in srgb, var(--note) 24%, transparent); color: var(--ink); }
 .note-fmt > button b, .note-fmt > button em, .note-fmt > button s { font: 600 13.5px var(--display); }
 .note-fmt > button em { font-family: "Newsreader", Georgia, serif; font-size: 15px; font-weight: 500; }
-.note-fmt .note-fmt-blk { padding: 0 6px 0 8px; color: var(--ink); }
-.note-fmt .note-fmt-blk b { font: 500 12px var(--body); }
+.note-fmt .note-fmt-blk { width: 40px; padding: 0 4px 0 6px; color: var(--ink); }
+.note-fmt .note-fmt-blk b { font: 600 12px var(--display); }
 .note-fmt > i { flex: none; width: 1px; height: 16px; margin: 0 3px; background: rgba(255, 255, 255, .1); }
 .note-fmt .note-url { display: none; width: 230px; max-width: 100%; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: rgba(0, 0, 0, .25); color: var(--ink); font: 400 12.5px var(--body); outline: none; }
+.note-fmt .note-url:focus { box-shadow: none; border: 0 !important; caret-color: var(--note); }
 .note-fmt.url > :not(.note-url) { display: none; }
 .note-fmt.url .note-url { display: block; }
 @container pane (max-width: 360px) { .note-fmt > button { min-width: 23px; padding: 0 3px; } .note-fmt > i { margin: 0 2px; } }
 @container pane (max-width: 300px) { .note-fmt > .opt { display: none; } }
+/* the paragraph menu shows each style as it looks */
+.ctx-menu.note-blocks { min-width: 170px; }
+.note-blocks .ctx-ic { display: none; }
+.note-blocks .ctx-item:nth-child(2) .ctx-lbl { font: 650 16px var(--display); }
+.note-blocks .ctx-item:nth-child(3) .ctx-lbl { font: 650 14.5px var(--display); }
+.note-blocks .ctx-item:nth-child(4) .ctx-lbl { font: 650 13px var(--display); }
 /* The style panel (Aa): font, size, spacing, color, each a row of choices you see before you pick */
 .ctx-menu.note-design { min-width: 0; width: 252px; padding: 10px 10px 12px; gap: 11px; }
 .nd-sec h5 { margin: 0 0 6px 2px; font: 500 11px var(--body); color: var(--faint); letter-spacing: .02em; text-transform: none; }

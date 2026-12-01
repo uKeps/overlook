@@ -2130,15 +2130,15 @@ function noteBarState(ed) {
   if (!bar) return;
   const at = ed.contains(selEl()) ? selEl() : null, li = at?.closest("li"), list = li?.parentElement?.tagName;
   const task = !!li?.querySelector(":scope > input[type=checkbox]");
-  const on = { bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"), strikeThrough: document.queryCommandState("strikeThrough"),
+  const on = { bold: at?.closest("h1, h2, h3, h4") ? !!at.closest("b, strong") : document.queryCommandState("bold"), italic: document.queryCommandState("italic"), strikeThrough: document.queryCommandState("strikeThrough"),
     ul: list === "UL" && !task, ol: list === "OL", task, quote: !!at?.closest("blockquote"), code: !!at?.closest("code"), link: !!at?.closest("a") };
   for (const b of bar.querySelectorAll("[data-fmt]")) b.classList.toggle("on", !!on[b.dataset.fmt]);
   const h = at?.closest("h1, h2, h3")?.tagName.toLowerCase();
-  bar.querySelector(".note-fmt-blk b").textContent = NOTE_BLOCKS.find(([t]) => t === h)?.[1] || "Text";
+  bar.querySelector(".note-fmt-blk b").textContent = h ? h.toUpperCase() : "T";
 }
 document.addEventListener("selectionchange", () => { const ed = document.activeElement; if (ed?.classList?.contains("orch-sticky-ed")) noteBarState(ed); });
 const noteBar = () => `<div class="note-fmt" role="toolbar" aria-label="Format">
-    <button type="button" class="note-fmt-blk" data-fmtm="block" title="Paragraph style" aria-label="Paragraph style"><b>Text</b>${icon("fold", 11)}</button><i></i>
+    <button type="button" class="note-fmt-blk" data-fmtm="block" title="Paragraph style" aria-label="Paragraph style"><b>T</b>${icon("fold", 11)}</button><i></i>
     <button type="button" data-fmt="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
     <button type="button" data-fmt="italic" title="Italic (Ctrl+I)" aria-label="Italic"><em>I</em></button>
     <button type="button" data-fmt="strikeThrough" title="Strikethrough (Ctrl+Shift+X)" aria-label="Strikethrough"><s>S</s></button><i></i>
@@ -2223,7 +2223,10 @@ function bindSticky(ed, p) {
     if (b.dataset.fmt) return noteFormat(ed, b.dataset.fmt);
     const h = selEl()?.closest("h1, h2, h3")?.tagName.toLowerCase() || "p";
     ctxAt(b, NOTE_BLOCKS.map(([t, n]) => ({ label: n, on: t === h, run: () => noteFormat(ed, t) })));
-    ctxEl?.addEventListener("mousedown", (ev) => ev.preventDefault());
+    if (!ctxEl) return;
+    ctxEl.classList.add("note-blocks"); ctxEl.addEventListener("mousedown", (ev) => ev.preventDefault());
+    const r = b.getBoundingClientRect(); // above the bar, which sits at the note's foot
+    ctxEl.style.top = `${Math.round(Math.max(8, r.top - 6 - ctxEl.offsetHeight))}px`;
   });
 }
 
@@ -4574,9 +4577,11 @@ function noteDesign(btn, key) {
   paint();
   m.onclick = (e) => { const b = e.target.closest(".nd-opt"); if (!b) return; noteStyle(key, { [b.dataset.k]: b.dataset.v }); paint(); };
   document.body.appendChild(m);
-  const r = btn.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
-  m.style.left = `${Math.round(Math.max(8, Math.min(r.right - w, innerWidth - w - 8)))}px`;
-  m.style.top = `${Math.round(r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - 6 - h) : r.bottom + 6)}px`;
+  // beside the card, not over it: the note shows each choice as you try it
+  const c = (btn.closest(".orch-pane") || btn).getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  const x = c.right + 8 + w <= innerWidth - 8 ? c.right + 8 : c.left - 8 - w >= 8 ? c.left - 8 - w : innerWidth - w - 8;
+  m.style.left = `${Math.round(x)}px`;
+  m.style.top = `${Math.round(Math.max(8, Math.min(c.top, innerHeight - h - 8)))}px`;
   ctxEl = m; ctxFrom = btn;
 }
 const winHead = (key, title0, sub, acts = "", title = orchPanes.find((x) => paneKey(x) === key)?.name || title0) => `<div class="win-title" title="${esc(title)}"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div><div class="orch-acts">${acts}<span class="win-ctl">
