@@ -3706,7 +3706,8 @@ function blurCanvasFocus(keepSel = false) {
   if (!keepSel && orchSelected.size) { orchSelected.clear(); updateSelectionUI(); }
 }
 // The whole app in the browser's full screen (no tabs or address bar) on any page: F or the header button.
-// It survives page changes; the canvas's and an embedded app's full screen leave it on when they close.
+// It survives page changes; an embedded app's full screen leaves it on when it closes. Leaving the canvas's full screen
+// leaves the window's too (one press, even when the window was full screen first); only leaving the canvas page keeps it.
 // Esc stays with the page (dialogs, terminals); F, the button or holding Esc leave it.
 let appFull = false;
 function appFullToggle(on = !document.fullscreenElement) {
@@ -3719,14 +3720,14 @@ document.addEventListener("fullscreenchange", () => {
   if (!on) { appFull = false; navigator.keyboard?.unlock?.(); }
   if (b) { b.classList.toggle("on", on); b.title = on ? "Leave full screen (F)" : "Full screen (F)"; }
 });
-function canvasFull(on = !document.body.classList.contains("canvas-full")) {
+function canvasFull(on = !document.body.classList.contains("canvas-full"), keepWindow = false) {
   document.body.classList.toggle("canvas-full", on);
   if (on) {
     navigator.keyboard?.lock?.(["Escape"])?.catch?.(() => {});
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen?.().then(() => navigator.keyboard?.lock?.(["Escape"])?.catch?.(() => {})).catch(() => {});
     }
-  } else if (!appFull) {
+  } else if (!keepWindow) {
     navigator.keyboard?.unlock?.();
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   }
@@ -5808,7 +5809,7 @@ function render() {
   graphStop?.(); graphStop = null; clearInterval(orchTimer); phoneClose?.();
   const { pg, arg } = route();
   // the canvas's layout stays on the canvas; leaving it from the dock keeps the browser in full screen
-  if (pg !== "agents" && document.body.classList.contains("canvas-full")) { appFull ||= !!document.fullscreenElement; canvasFull(false); }
+  if (pg !== "agents" && document.body.classList.contains("canvas-full")) { appFull ||= !!document.fullscreenElement; canvasFull(false, appFull); }
   if (pg !== "s" && document.body.classList.contains("svc-full")) svcFull(false);
   $("#crumb").textContent = pg === "a" ? S.background?.find((x) => x.key === arg)?.title || AGENT_NAME[S.agents.find((x) => x.key === arg)?.name]?.[0] || "Agent" : pg === "s" ? S.services.find((s) => s.id === arg)?.name || "Service" : PAGES[pg][1];
   document.body.classList.toggle("home", !pg);
