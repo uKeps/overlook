@@ -1398,11 +1398,34 @@ const termLoad = () => (termLib ??= Promise.all([
   if (!$("#xterm-css")) document.head.insertAdjacentHTML("beforeend", '<link id="xterm-css" rel="stylesheet" href="/vendor/xterm.css">');
   return r;
 }).catch((e) => { termLib = null; throw e; }));
-const terms = new Map(); // pane id -> { el, term, fit, ws, title, dead }
+const terms = new Map(); // pane id -> { el, term, fit, ws, title, dead, dormant }
+// Restored terminal cards whose PTY is not running yet (e.g. after reboot or service restart) stay dormant
+// until clicked, focused, or messaged, avoiding a cold-start burst of concurrent `claude --resume` processes.
+const eagerTerms = new Set();
+let livePtyProbe;
+const livePtyIds = () => (livePtyProbe ??= api("/api/pty")
+  .then((r) => new Set((r?.sessions || []).filter((t) => t.running).map((t) => t.id)))
+  .catch(() => null));
+function shouldAutoConnectTerm(p, liveIds, eager) {
+  if (!p) return false;
+  if (eager?.has?.(p.id) || p.run?.fresh) return true;
+  if (!liveIds) return true; // server probe failed: preserve eager fallback
+  return liveIds.has(p.id);
+}
+function wakeTerm(st, p) {
+  if (!st?.dormant || !p) return false;
+  st.dormant = false;
+  eagerTerms.add(p.id);
+  st.el?.closest?.(".orch-pane")?.classList.remove("dormant");
+  st.term?.reset();
+  termConnect(st, p);
+  return true;
+}
 // `at`: canvas coordinates (a right-click), or a drawn rect {x, y, w, h}: the card opens there and the view stays put.
 // `extra`: more fields for the card (a name).
 function newTermPane(cwd, at, extra) {
   const p = { kind: "terminal", id: `term_${Date.now()}`, shell: prefShell || "", cwd: cwd || $("#run-cwd")?.value || orchCwd || "", ...extra };
+  eagerTerms.add(p.id);
   if (addAt(p, at)) { saveCanvas(); if (orchMode === "free") focusPane(paneKey(p), !!at); }
 }
 // Turns a pane into a terminal running the agent's own TUI, in place (same spot, size and links); a pane for a session
@@ -1411,6 +1434,7 @@ function tuiInPlace(p, run) {
   const old = paneKey(p), twin = orchPanes.find((x) => x !== p && x.kind === "terminal" && x.run && ((run.task && x.run.task === run.task) || (run.key && x.run.key === run.key)));
   if (twin) { orchPanes = orchPanes.filter((x) => x !== p); rekey(old, paneKey(twin)); if (orchActive === old) orchActive = paneKey(twin); return; }
   Object.assign(p, { kind: "terminal", id: `term_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, run });
+  eagerTerms.add(p.id);
   rekey(old, paneKey(p));
   if (orchActive === old) orchActive = paneKey(p);
   if (orchMax === old) orchMax = paneKey(p);
@@ -1420,6 +1444,7 @@ function paneToTui(p, run) { tuiInPlace(p, run); saveCanvas(); orchSigs.clear();
 function newAgentTerm(agent, at, extra) {
   if (!S.runners?.find((r) => r.id === agent)?.tui) return newTermPane(undefined, at, extra);
   const p = { kind: "terminal", id: `term_${Date.now()}`, cwd: $("#run-cwd")?.value || orchCwd || "", run: newTuiRun(agent), ...extra };
+  eagerTerms.add(p.id);
   if (addAt(p, at)) { saveCanvas(); if (orchMode === "free") focusPane(paneKey(p), !!at); }
 }
 const defaultAgent = () => [$("#run-agent")?.value, "claude", ...(S.runners || []).map((r) => r.id)].find((id) => S.runners?.find((r) => r.id === id)?.tui);
@@ -1436,7 +1461,7 @@ function ptySocket(p, cols, rows) {
 }
 // A card opened on a canvas that isn't showing starts now all the same: the PTY outlives this socket, and the card
 // attaches to it (the screen replayed) once its canvas is shown.
-const termStart = (p) => { const [ws] = ptySocket(p, 100, 30); ws.addEventListener("open", () => ws.close()); };
+const termStart = (p) => { eagerTerms.add(p.id); const [ws] = ptySocket(p, 100, 30); ws.addEventListener("open", () => ws.close()); };
 function termConnect(st, p) {
   const [ws, q] = ptySocket(p, st.term.cols, st.term.rows);
   ws.onmessage = (e) => st.term.write(e.data);
@@ -1466,11 +1491,13 @@ function termConnect(st, p) {
 }
 const termSend = (st, d) => {
   if (st.ws?.readyState === 1) st.ws.send(d);
+  else if (st.dormant) { wakeTerm(st, orchPanes.find((x) => x.kind === "terminal" && terms.get(x.id) === st)); }
   // The server replays the PTY's history on connect: start from a clean screen, or everything shows twice.
   else if (st.dead && d === "\r") { st.dead = false; st.retry = 0; st.term.reset(); termConnect(st, orchPanes.find((x) => x.kind === "terminal" && terms.get(x.id) === st)); }
 };
 
 function termClose(id) {
+  eagerTerms.delete(id);
   const st = terms.get(id);
   // no st: a card on a canvas not shown since the page loaded; its PTY runs all the same
   if (st) { terms.delete(id); st.ws?.close(); st.ro?.disconnect(); st.term?.dispose(); }
@@ -1502,7 +1529,9 @@ function openTui(item) {
   const have = orchPanes.find(mine);
   if (have) { focusPane(paneKey(have)); return true; }
   if (!makeRoom()) return true;
-  addPane({ kind: "terminal", id: `term_${Date.now()}`, run });
+  const id = `term_${Date.now()}`;
+  eagerTerms.add(id);
+  addPane({ kind: "terminal", id, run });
   saveCanvas();
   return true;
 }
@@ -1761,6 +1790,9 @@ async function mountTerminalPane(card, p) {
       bindTerminalKeys(st, p);
       st.term.attachCustomWheelEventHandler((e) => !(e.ctrlKey || e.altKey));
       // Which card has the keyboard: a ring and a blinking cursor on that one only.
+      st.el.addEventListener("pointerdown", () => {
+        if (st.dormant) wakeTerm(st, allPanes().find((x) => x.kind === "terminal" && x.id === p.id) || p);
+      });
       st.el.addEventListener("focusin", () => {
         const pane = st.el.closest(".orch-pane");
         if (pane) {
@@ -1769,7 +1801,7 @@ async function mountTerminalPane(card, p) {
           $("#orch-plane")?.querySelectorAll(".orch-pane").forEach((n) => { if (n !== pane) n.classList.remove("active"); });
         }
         st.term.options.cursorBlink = true;
-        termSend(st, "\0" + JSON.stringify({ cols: st.term.cols, rows: st.term.rows })); // the phone may have resized the PTY meanwhile
+        if (!st.dormant) termSend(st, "\0" + JSON.stringify({ cols: st.term.cols, rows: st.term.rows })); // the phone may have resized the PTY meanwhile
       });
       st.el.addEventListener("focusout", () => { st.el.closest(".orch-pane")?.classList.remove("typing"); st.term.options.cursorBlink = false; });
     });
@@ -1778,7 +1810,18 @@ async function mountTerminalPane(card, p) {
   try { await st.ready; } catch { if (terms.get(p.id) === st) terms.delete(p.id); return; } // load failed: the next paint retries
   if (terms.get(p.id) !== st || !st.term) return; // closed while loading
   st.fit.fit();
-  if (!st.ws) termConnect(st, p);
+  if (!st.ws && !st.dormant) {
+    const live = eagerTerms.has(p.id) || p.run?.fresh ? null : await livePtyIds();
+    if (terms.get(p.id) !== st || !st.term || st.ws) return;
+    if (shouldAutoConnectTerm(p, live, eagerTerms)) {
+      termConnect(st, p);
+    } else {
+      st.dormant = true;
+      st.el.closest(".orch-pane")?.classList.add("dormant");
+      const who = p.run ? runnerName(p.run.agent || p.agent) || "agent" : "shell";
+      st.term.write(`\x1b[2m[sleeping to save RAM · click or press Enter to resume ${who}]\x1b[0m\r\n`);
+    }
+  }
   if (!st.mounted) {
     st.mounted = true;
     if (orchActive === paneKey(p) && !document.activeElement?.closest?.(".orch-talk, input, textarea:not(.xterm-helper-textarea)")) st.term.focus();
@@ -3166,6 +3209,7 @@ function reopenCard(c) {
   try { localStorage.setItem(CLOSED_KEY, JSON.stringify(closedCards().filter((x) => x.pane.id !== c.pane.id))); } catch {}
   const p = { ...c.pane };
   delete p.x; delete p.y;
+  eagerTerms.add(p.id);
   if (addPane(p)) { saveCanvas(); focusPane(paneKey(p), true); }
 }
 function doneCards(sessions) {
@@ -4700,6 +4744,7 @@ async function termRestart(p) {
   restarting.add(p.id);
   await termClose(p.id);
   restarting.delete(p.id);
+  eagerTerms.add(p.id);
   orchSigs.delete(paneKey(p)); orchPaint(true);
 }
 // Rename in place: the title turns into a field; Enter or a click away keeps it, Esc cancels, empty goes back.
@@ -5190,6 +5235,8 @@ async function orchSend(p, card) {
   const fullText = ctx ? `${ctx}${text}` : text;
   try {
     if (p.kind === "terminal") {
+      const st = terms.get(p.id);
+      if (st?.dormant) { wakeTerm(st, p); return toast("Resuming agent — press Enter again once ready"); }
       if (!termPrompt(p.id, fullText)) return toast("This terminal is not connected — press Enter in it to reconnect");
       t.value = ""; p.draft = ""; saveCanvas();
       if (ctx && linkCount(oldKey)) toast(`Sent with context from ${linkCount(oldKey)} linked card(s)`);
