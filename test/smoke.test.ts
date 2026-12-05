@@ -2845,3 +2845,39 @@ test("the phone opens only live terminals (attach never starts a shell), and the
   expect(m.display).toBe("standalone");
   expect((await fetch(`${BASE}/icon.png`)).headers.get("content-type")).toContain("image/png");
 });
+
+test("restored terminal cards stay dormant on cold start until woken, while live or newly opened cards connect eagerly", () => {
+  const js = readFileSync(`${ROOT}/app.js`, "utf8");
+  const src = ["shouldAutoConnectTerm", "wakeTerm"].map((n) => js.match(new RegExp(`^function ${n}\\([\\s\\S]*?^}`, "m"))![0]).join("\n");
+  const eagerTerms = new Set<string>();
+  const connected: string[] = [];
+  const { shouldAutoConnectTerm, wakeTerm } = new Function("eagerTerms", "termConnect", `${src}; return { shouldAutoConnectTerm, wakeTerm };`)(
+    eagerTerms,
+    (_st: any, p: any) => connected.push(p.id),
+  );
+  const restored = { kind: "terminal", id: "term_old", run: { agent: "claude", session: "s1" } };
+  const live = { kind: "terminal", id: "term_live", run: { agent: "claude", session: "s2" } };
+  const fresh = { kind: "terminal", id: "term_new", run: { agent: "claude", session: "s3", fresh: "1" } };
+  const liveIds = new Set(["term_live"]);
+
+  expect(shouldAutoConnectTerm(restored, liveIds, eagerTerms)).toBe(false);
+  expect(shouldAutoConnectTerm(live, liveIds, eagerTerms)).toBe(true);
+  expect(shouldAutoConnectTerm(fresh, liveIds, eagerTerms)).toBe(true);
+  expect(shouldAutoConnectTerm(restored, null, eagerTerms)).toBe(true); // probe failure falls back safely
+
+  const removed: string[] = [];
+  let resetCalls = 0;
+  const st: any = {
+    dormant: true,
+    el: { closest: () => ({ classList: { remove: (c: string) => removed.push(c) } }) },
+    term: { reset: () => { resetCalls++; } },
+  };
+  expect(wakeTerm(st, restored)).toBe(true);
+  expect(st.dormant).toBe(false);
+  expect(eagerTerms.has("term_old")).toBe(true);
+  expect(removed).toEqual(["dormant"]);
+  expect(resetCalls).toBe(1);
+  expect(connected).toEqual(["term_old"]);
+  expect(shouldAutoConnectTerm(restored, liveIds, eagerTerms)).toBe(true);
+  expect(wakeTerm(st, restored)).toBe(false); // idempotent once awake
+});
