@@ -4,6 +4,11 @@ const main = $("#main");
 // A phone (narrow and touch) gets its own layout (body.phone, app.css): a tab bar, the to-do first, no week strip, and
 // on Agents a list of the PC's terminals instead of the canvas.
 const phoneMq = matchMedia("(max-width: 700px) and (pointer: coarse)");
+// Light or dark: "auto" follows the system. The page's first paint sets data-look (index.html); this keeps it in step.
+const lookMq = matchMedia("(prefers-color-scheme: light)");
+let lookMode = (() => { try { return localStorage.getItem("overlook.look") || "auto"; } catch { return "auto"; } })();
+const applyLook = () => { document.documentElement.dataset.look = lookMode === "auto" ? (lookMq.matches ? "light" : "dark") : lookMode; };
+lookMq.addEventListener("change", applyLook);
 document.body.classList.toggle("phone", phoneMq.matches);
 phoneMq.addEventListener("change", () => { document.body.classList.toggle("phone", phoneMq.matches); topBar(); render(); });
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -338,6 +343,7 @@ const CAL_ACTIONS = {
   "cal-del": async (el) => { await api("/api/calendar/delete", { date: el.dataset.date, time: el.dataset.time, title: el.dataset.title }).catch((e) => toast(e.message)); D = await api("/api"); calRender(); },
   "sched-del": async (el) => { await api("/api/schedule/delete", { id: el.dataset.id }).catch((e) => toast(e.message)); S = await api("/api/system"); calRender(); },
   "set-cal": (el) => { calMode = el.dataset.v; try { localStorage.setItem(CAL_KEY, calMode); } catch {} calRender(); el.parentElement.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b === el); b.setAttribute("aria-checked", b === el); }); },
+  "set-look": (el) => { lookMode = el.dataset.v; try { localStorage.setItem("overlook.look", lookMode); } catch {} applyLook(); settingsPage(); },
   "set-dock": (el) => { dockMode = el.dataset.v; try { localStorage.setItem(DOCK_KEY, dockMode); } catch {} topBar(); el.parentElement.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b === el); b.setAttribute("aria-checked", b === el); }); },
 };
 
@@ -1132,7 +1138,7 @@ function graphNet(el, keep, focus) {
     // Labels after the dots, the most linked first (all of them when zoomed in); one that would overlap is skipped.
     const want = hover ? [hover, ...byDeg.filter((n) => n !== hover && near.has(n))] : zoom > 1.8 ? byDeg : byDeg.slice(0, 25);
     const placed = [], k = 1 / Math.min(zoom, 1); // zoomed out, labels keep 12px on screen instead of shrinking with the dots
-    ctx.font = `500 ${12 * k}px "Instrument Sans", system-ui, sans-serif`; ctx.lineJoin = "round"; ctx.lineWidth = 3 * k; ctx.strokeStyle = bg;
+    ctx.font = `500 ${12 * k}px -apple-system, "Inter", system-ui, sans-serif`; ctx.lineJoin = "round"; ctx.lineWidth = 3 * k; ctx.strokeStyle = bg;
     for (const n of want) {
       const t = n.t.length > 34 ? n.t.slice(0, 32) + "…" : n.t, label = n === hover && n.a ? `${t} · ${n.a}` : t, x = n.x + n.r + 5 * k, y = n.y + 4 * k, w = ctx.measureText(label).width;
       if (placed.some(([px, py, pw]) => x < px + pw + 4 * k && x + w + 4 * k > px && Math.abs(y - py) < 14 * k)) continue;
@@ -1546,7 +1552,7 @@ function openTui(item) {
 // the start, scaled and clipped down to its spot, so nothing inside it stretches; its terminal or page keeps its size
 // while it moves (.max-anim holds their fit) and resizes once, when it lands.
 // The motion scale of app.css (--ease, --t3, --t4), for the animations made here (Web Animations take no CSS var)
-const EASE = "cubic-bezier(.16, 1, .3, 1)", T3 = 260, T4 = 450;
+const EASE = "cubic-bezier(.32, .72, 0, 1)", T3 = 300, T4 = 500;
 let maxHeldT = 0;
 function toggleMax(k) {
   const plane = $("#orch-plane"), canvas = $("#orch-canvas"), p = orchPanes.find((x) => paneKey(x) === k);
@@ -5963,6 +5969,9 @@ async function settingsPage() {
   main.innerHTML = `<div class="ph"><h1>Settings</h1><p>One place for layout, vault, card images, agents and services.</p></div>
     <h3>Appearance</h3>
     <div class="img-sources">
+      <div class="img-set glass"><b>Light or dark</b><small>Auto follows your system. The other themes below are always dark.</small>
+        <div class="seg" role="radiogroup">${[["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) =>
+          `<button type="button" role="radio" aria-checked="${lookMode === k}" class="${lookMode === k ? "on" : ""}" data-act="set-look" data-v="${k}">${l}</button>`).join("")}</div></div>
       <div class="img-set glass"><b>Interface</b><small>Classic glass &amp; carousel, or Minimal matte workbench.</small>
         <div class="seg" role="radiogroup">${[["classic", "Classic"], ["minimal", "Minimal"]].map(([k, l]) =>
           `<button type="button" role="radio" aria-checked="${uiMode === k}" class="${uiMode === k ? "on" : ""}" data-act="set-ui" data-v="${k}">${l}</button>`).join("")}</div></div>
