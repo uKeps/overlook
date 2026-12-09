@@ -20,6 +20,7 @@
   --material: color-mix(in srgb, var(--surface) 58%, transparent); --vibrancy: saturate(190%) blur(30px);
   --hairline: color-mix(in srgb, var(--ink) 16%, transparent);
   --float-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), 0 18px 50px rgba(0, 0, 0, .38);
+  --win-shadow: 0 0 0 .5px rgb(0 0 0 / .55), 0 2px 6px rgb(0 0 0 / .18), 0 14px 36px rgb(0 0 0 / .32); --win-shadow-on: 0 0 0 .5px rgb(0 0 0 / .55), 0 4px 10px rgb(0 0 0 / .22), 0 28px 70px rgb(0 0 0 / .5);
   --muted: color-mix(in srgb, var(--ink) 64%, transparent); --faint: color-mix(in srgb, var(--ink) 60%, transparent);
   --r: 20px;
   /* Motion: one curve for everything that arrives, moves or settles, a quicker one for what leaves, and four durations.
@@ -722,6 +723,7 @@ html[data-look="light"][data-theme="overlook"], html[data-look="light"] [data-th
   --material: color-mix(in srgb, #fff 62%, transparent);
   --hairline: color-mix(in srgb, #fff 75%, transparent);
   --float-shadow: 0 0 0 .5px rgba(20, 30, 70, .14), 0 16px 44px rgba(30, 40, 90, .18);
+  --win-shadow: 0 0 0 .5px rgb(20 30 70 / .16), 0 2px 6px rgb(30 40 90 / .08), 0 14px 36px rgb(30 40 90 / .14); --win-shadow-on: 0 0 0 .5px rgb(20 30 70 / .2), 0 4px 10px rgb(30 40 90 / .1), 0 28px 70px rgb(30 40 90 / .26);
   --muted: color-mix(in srgb, var(--ink) 68%, transparent); --faint: color-mix(in srgb, var(--ink) 60%, transparent);
 }
 [data-theme="tokyo-night"] {
@@ -1096,7 +1098,7 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 @property --bg-eff-alpha { syntax: "*"; inherits: false; }
 .orch-canvas.free {
   --bg-step: 22px;
-  --bg-dot-alpha: 18%;
+  --bg-dot-alpha: 11%;
   --bg-dot-r: 1px;
   --bg-lod: 1;
   --bg-eff-alpha: calc(var(--bg-dot-alpha) * var(--bg-lod, 1));
@@ -1110,7 +1112,7 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 }
 .orch-canvas.free[data-bg="dots"] {
   --bg-step: 22px;
-  --bg-dot-alpha: 18%;
+  --bg-dot-alpha: 11%;
   --bg-dot-r: 1px;
 }
 .orch-canvas.free[data-bg="sparse"] {
@@ -1208,8 +1210,8 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   --fs: clamp(12px, calc(var(--fs-k) * var(--font-k) * (8px + 2cqi)), 44px);
   --win-bg: color-mix(in srgb, var(--note) 9%, color-mix(in srgb, var(--surface) 88%, var(--bg)));
   --frame: color-mix(in srgb, var(--note) 14%, color-mix(in srgb, var(--ink) 5%, transparent));
-  border-color: var(--frame); border-radius: 12px;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 35%, transparent), 0 10px 28px rgba(0, 0, 0, .34);
+  border-color: var(--frame); border-radius: 16px;
+  box-shadow: var(--win-shadow);
   transition: border-color .18s var(--ease), outline-color .18s var(--ease), box-shadow .18s var(--ease), background-color .18s var(--ease);
 }
 .orch-pane[data-kind="sticky"].active { --frame: color-mix(in srgb, var(--note) 40%, transparent); border-color: color-mix(in srgb, var(--note) 40%, transparent); }
@@ -1229,7 +1231,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-pane[data-lh="tight"] { --note-lh: 1.35; --note-gap: .3em; }
 .orch-pane[data-lh="loose"] { --note-lh: 1.85; --note-gap: 1em; }
 /* the bar: no window chrome, just the title (left, in the note's type) and, on hover, the note's tools */
-.orch-pane[data-kind="sticky"] > .orch-head { height: max(34px, calc(var(--fs) * 2.6)); padding: 0 6px 0 calc(var(--fs) * 1.15); background: transparent; border-bottom: 0; border-radius: 12px 12px 0 0; }
+.orch-pane[data-kind="sticky"] > .orch-head { height: max(34px, calc(var(--fs) * 2.6)); padding: 0 6px 0 calc(var(--fs) * 1.15); background: transparent; border-bottom: 0; border-radius: 16px 16px 0 0; }
 .orch-pane[data-kind="sticky"].collapsed > .orch-head { height: 100%; }
 .orch-pane[data-kind="sticky"] .win-ctl > :not(.win-close) { display: none; }
 .orch-pane[data-kind="sticky"] .win-title { font: 600 calc(var(--fs) * 1.06)/1.25 var(--note-font); color: color-mix(in srgb, var(--note) 25%, var(--ink)); letter-spacing: -.005em; }
@@ -1374,7 +1376,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); font: 500 13px var(--body); }
 .orch-hud {
   top: 10px; left: 50%; translate: -50% 0; max-width: calc(100% - 340px);
-  display: inline-flex; align-items: center; gap: 2px; padding: 4px;
+  display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 999px;
 }
 /* bottom right: agent usage, then the view */
 .cv-br-row { position: absolute; z-index: 16; bottom: 12px; right: 12px; max-width: calc(100% - 24px); display: flex; align-items: flex-end; gap: 8px; }
@@ -1420,7 +1422,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .u-reset { grid-column: 2 / -1; margin-top: 2px; font-size: 11px; color: var(--muted); }
 .u-agent.stale .u-ring, .u-agent.stale .u-row { opacity: .6; }
 .hud-btn {
-  flex: none; min-width: 32px; height: 32px; padding: 0 6px; display: grid; place-items: center; border: 0; border-radius: 12px;
+  flex: none; min-width: 32px; height: 32px; padding: 0 6px; display: grid; place-items: center; border: 0; border-radius: 999px;
   background: none; color: var(--muted); font: 500 14px/1 var(--body);
   transition: color .15s, background .15s, transform .16s var(--ease); transform-origin: center top; /* swells like the dock */
 }
@@ -1886,30 +1888,30 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   --win-head: var(--win-bg);
   --win-line: color-mix(in srgb, var(--ink) 6%, transparent);
   position: relative; display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden;
-  background: var(--win-bg); border-radius: 10px;
+  background: var(--win-bg); border-radius: 14px;
   border: var(--bw, 1px) solid color-mix(in srgb, var(--ink) 13%, transparent);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 16px 44px rgba(0, 0, 0, .5);
+  box-shadow: var(--win-shadow);
   container-type: inline-size; container-name: pane;
-  transition: border-color .15s, outline-color .15s, box-shadow .15s;
+  transition: border-color .2s, outline-color .2s, box-shadow var(--t3) var(--ease);
 }
 /* On the free canvas the frame is an outline: its width follows the zoom (--bw) and, unlike a border, takes no room, so a
    zoom doesn't change what's inside (a browser card resized its page on every zoom step, and the page flickered). The
    colour rules below set --frame along with border-color (the split keeps the border). Low specificity: the flash and
    "wrote" rings (outlines too) win over it. */
 :where(.orch-plane.free) .orch-pane:where(:not([data-kind="terminal"])) { border-width: 0; outline: var(--bw, 1px) solid var(--frame, color-mix(in srgb, var(--ink) 13%, transparent)); outline-offset: calc(-1 * var(--bw, 1px)); }
-.orch-pane.active { --frame: color-mix(in srgb, var(--accent) 60%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 22px 60px rgba(0, 0, 0, .62); }
+.orch-pane.active { --frame: color-mix(in srgb, var(--accent) 60%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: var(--win-shadow-on); }
 .orch-plane.free .orch-pane { overflow: visible; }
 .orch-plane.free .orch-pane.active { z-index: 6; }
-.orch-plane.free .orch-pane.selected { --frame: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent), 0 22px 60px rgba(0, 0, 0, .62); }
+.orch-plane.free .orch-pane.selected { --frame: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), var(--win-shadow-on); }
 /* minimize: the window folds to its title bar (free canvas) */
 .orch-plane.free .orch-pane.collapsed { height: 34px !important; min-height: 0; }
 .orch-pane.collapsed > :not(.orch-head):not(.orch-port) { display: none !important; }
-.orch-pane.collapsed > .orch-head { border-bottom: 0; border-radius: 9px; }
+.orch-pane.collapsed > .orch-head { border-bottom: 0; border-radius: 13px; }
 
 .orch-head {
   flex: none; position: relative; display: flex; align-items: center; gap: 8px;
   height: 34px; padding: 0 5px 0 12px; overflow: hidden; user-select: none;
-  background: var(--win-head); border-bottom: 1px solid var(--win-line); border-radius: 9px 9px 0 0;
+  background: var(--win-head); border-bottom: 1px solid var(--win-line); border-radius: 13px 13px 0 0;
 }
 .orch-plane.free .orch-head { cursor: grab; }
 .orch-plane.free .orch-head:active { cursor: grabbing; }
@@ -2028,13 +2030,13 @@ body.canvas-full .orch-work { gap: 0; }
    step and the shell redrew its prompt each time. The ring and the shadow are box-shadows: they never take room. */
 .orch-pane[data-kind="terminal"] {
   --ring: transparent; /* Ghostty has no outline; only the card with the keyboard gets a faint one */
-  min-width: 320px; min-height: 160px; border: 0; border-radius: 12px; background: transparent;
+  min-width: 320px; min-height: 160px; border: 0; border-radius: 14px; background: transparent;
   backdrop-filter: blur(20px) saturate(1.17);
-  box-shadow: 0 0 0 calc(2 * var(--bw, 1px)) var(--ring), 0 0 20px rgba(0, 0, 0, .6);
+  box-shadow: 0 0 0 calc(2 * var(--bw, 1px)) var(--ring), var(--win-shadow);
 }
 .orch-pane[data-kind="terminal"].typing { --ring: color-mix(in srgb, var(--ink) 12%, transparent); } /* has the keyboard */
 .orch-plane.free .orch-pane[data-kind="terminal"].selected { --ring: var(--accent); }
-.orch-pane[data-kind="terminal"] > .orch-head { border-radius: 12px 12px 0 0; background: color-mix(in srgb, var(--win-bg) 95%, transparent); }
+.orch-pane[data-kind="terminal"] > .orch-head { border-radius: 14px 14px 0 0; background: color-mix(in srgb, var(--win-bg) 95%, transparent); }
 /* Terminal and browser cards have no title bar: the strip on top is the card's own surface, and its name, chips and
    buttons show while the pointer is over the card (or the keyboard is in the strip). A card that waits for you keeps
    its name in view, a folded one its name and git, a rename its field. */
@@ -2844,16 +2846,26 @@ body.phone :is(.td-nt, .td-sep) { display: none; } /* recent notes: the Notes ta
    The top bar floats (a capsule that stays as the page scrolls under it). The page is one sheet of glass; with the week
    strip pinned, the strip is the sheet's first row. Panels inside the sheet are a lighter glass (.glass). The wallpaper
    is smooth, so the sheet needs no blur of its own: only what floats over content blurs (--vibrancy). */
-.top {
-  position: sticky; top: 12px; z-index: 22; margin-top: 12px; padding: 7px 10px 7px 20px !important; border-radius: 999px;
-  background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy); border: 1px solid var(--hairline); box-shadow: var(--float-shadow);
+/* The top bar is three islands of glass on the wallpaper, like the canvas's: where you are, search, what you can do.
+   It stays as the page scrolls under it; the gaps between the islands let clicks through. */
+html[data-ui] body:not(.svc-full) .top { position: sticky !important; top: 12px; z-index: 22; margin-top: 12px; padding: 0 !important; gap: 8px; pointer-events: none; }
+body:not(.svc-full) .top > * { pointer-events: auto; }
+body:not(.svc-full) .top :is(.crumb, .top-acts, .search-btn.btn, .svc-switch) {
+  height: 44px; border-radius: 999px; background: var(--material) !important; backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy);
+  border: 1px solid var(--hairline) !important; box-shadow: var(--float-shadow);
 }
-html[data-ui] body:is(.app, .agents) .top { top: 8px; margin-top: 8px; padding: 4px 8px 4px 16px !important; }
+.top .crumb { align-items: center; padding: 0 20px 0 16px; }
+.top-acts { display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 0 5px 0 16px; flex: none; }
+.top-acts .clock { margin: 0 8px 0 0; }
+.top-acts .btn.glass { border: 0; background: none; }
+html[data-ui="minimal"] body:not(.app) .top .search-btn.btn.glass { width: min(420px, 36vw); padding: 0 8px 0 16px; }
+body:is(.app, .agents):not(.svc-full) .top { top: 8px; margin-top: 8px; }
+body:is(.app, .agents):not(.svc-full) .top :is(.crumb, .top-acts, .search-btn.btn, .svc-switch) { height: 38px; }
 body:not(.app, .agents, .canvas-page, .canvas-full, .svc-full) main {
-  margin: 12px auto 0; padding: 30px 36px 40px !important; border-radius: 28px;
+  margin: 14px auto 0; padding: 30px 36px 40px !important; border-radius: 28px;
   background: var(--sheet); border: 1px solid var(--hairline); box-shadow: 0 20px 60px rgb(0 0 0 / .16);
 }
-.cal:not(.float), html[data-ui="minimal"] .cal.float { margin: 12px auto 0 !important; padding: 10px 14px !important; border: 1px solid var(--hairline) !important; border-bottom: 0 !important; border-radius: 28px 28px 0 0 !important; background: var(--sheet) !important; }
+.cal:not(.float), html[data-ui="minimal"] .cal.float { margin: 14px auto 0 !important; padding: 10px 14px !important; border: 1px solid var(--hairline) !important; border-bottom: 0 !important; border-radius: 28px 28px 0 0 !important; background: var(--sheet) !important; }
 :is(html[data-ui="minimal"] body, body:not(.cal-float)):not(.phone, .app, .agents, .canvas-page, .canvas-full, .svc-full) main { margin-top: 0 !important; border-top-color: var(--line); border-radius: 0 0 28px 28px; }
 body.home main { margin-bottom: 0; }
-@media (max-width: 640px) { body:not(.app, .agents, .canvas-page, .canvas-full, .svc-full) main { padding: 18px 16px 24px !important; border-radius: 22px; } .top { padding: 5px 8px 5px 14px !important; } }
+@media (max-width: 640px) { body:not(.app, .agents, .canvas-page, .canvas-full, .svc-full) main { padding: 18px 16px 24px !important; border-radius: 22px; } .top .crumb { padding: 0 14px 0 12px; } .top-acts { padding: 0 3px 0 6px; } }
