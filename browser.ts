@@ -5,6 +5,8 @@
 // card stay, apart from the user's own browser. Tabs nobody watches close after 10 min; the browser, once it has none.
 // Its sound plays on this machine (the server's speakers), not on a phone or another PC watching the card.
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 const ROOT = import.meta.dir, PROFILE = `${ROOT}/cache/browser-profile`, SHOTS = `${ROOT}/cache/shots`, IDLE = 10 * 60_000;
 type Sub = { out: (m: string | Uint8Array) => void; busy: number; stale?: Uint8Array };
@@ -19,7 +21,30 @@ type Tab = {
 let proc: ReturnType<typeof Bun.spawn> | null = null, base: Promise<string> | null = null, lastTab = Date.now();
 const tabs = new Map<string, Tab>(), opening = new Map<string, Promise<Tab>>();
 
-const browserBin = () => process.env.BROWSER_BIN || ["brave", "brave-browser", "chromium", "google-chrome-stable", "google-chrome"].map((b) => Bun.which(b)).find(Boolean) || "";
+const MAC_BROWSERS = [
+  "Brave Browser.app/Contents/MacOS/Brave Browser",
+  "Google Chrome.app/Contents/MacOS/Google Chrome",
+  "Chromium.app/Contents/MacOS/Chromium",
+];
+export const browserBin = (
+  platform: NodeJS.Platform = process.platform,
+  exists: (p: string) => boolean = existsSync,
+  which: (c: string) => string | null = (c) => Bun.which(c),
+) => {
+  if (process.env.BROWSER_BIN) return process.env.BROWSER_BIN;
+  const onPath = ["brave", "brave-browser", "chromium", "google-chrome-stable", "google-chrome"].map((b) => which(b)).find(Boolean);
+  if (onPath) return onPath;
+  if (platform === "darwin") {
+    const h = homedir();
+    for (const rel of MAC_BROWSERS) {
+      for (const root of ["/Applications", join(h, "Applications")]) {
+        const p = join(root, rel);
+        if (exists(p)) return p;
+      }
+    }
+  }
+  return "";
+};
 // Only pages a card may load: the web, and about:blank. Anything else (file:, chrome:, javascript:) is refused.
 export const safeUrl = (u: unknown) => { const s = String(u ?? "").trim(); return /^(https?:\/\/|about:blank$)/i.test(s) ? s.slice(0, 2000) : ""; };
 

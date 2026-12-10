@@ -4,10 +4,11 @@
 //   bun server.ts map     -> one line per note, so agents can find their way
 //   bun server.ts today   -> what the Home shows, as short text for an agent
 import { resolve, basename, dirname } from "node:path";
-import { readlinkSync, readFileSync, writeFileSync, existsSync, statSync, mkdirSync, rmSync, renameSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, rmSync, renameSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { Database } from "bun:sqlite";
+import { findBin, psTable, procCwds, findAncestorPane, type ProcRow } from "./platform";
 import { startPinterest, sync, pinterestState, authorizeUrl, authorizeCallback, saveEnv, magick } from "./pinterest";
 import { setPrefs, shownImages, imagesState, imageFile } from "./images";
 import { readTodos, addTodo, editTodo, deleteTodo, parseTask } from "./todos";
@@ -25,7 +26,8 @@ let tailnetName = "", tailnetTried = 0;
 const tailnet = () => {
   if (!tailnetName && Date.now() - tailnetTried > 30_000) {
     tailnetTried = Date.now();
-    try { tailnetName = JSON.parse(Bun.spawnSync(["tailscale", "status", "--json"]).stdout.toString()).Self.DNSName.replace(/\.$/, ""); } catch {}
+    const ts = findBin("tailscale");
+    if (ts) try { tailnetName = JSON.parse(Bun.spawnSync([ts, "status", "--json"]).stdout.toString()).Self.DNSName.replace(/\.$/, ""); } catch {}
   }
   return tailnetName;
 };
@@ -302,17 +304,18 @@ async function capture(text: string) {
 
 // Live agents: processes named in agents.json (claude/agy/codex/gemini by default), with the folder they run in.
 // "key" identifies the conversation (c:<session> for Claude, g:<conversation> for AGY): the agent page outlives the process.
-const CLAUDE = Bun.which("claude") ?? `${homedir()}/.local/bin/claude`, AGY = Bun.which("agy") ?? `${homedir()}/.local/bin/agy`;
+const CLAUDE = findBin("claude") ?? `${homedir()}/.local/bin/claude`, AGY = findBin("agy") ?? `${homedir()}/.local/bin/agy`;
 const AGY_BASE = `${homedir()}/.gemini/antigravity-cli`;
 const readJson = (f: string) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
-function agents() {
-  const out = Bun.spawnSync(["ps", "-eo", "pid=,etimes=,comm="]).stdout.toString();
+function agents(rows: ProcRow[] = psTable()) {
   const agyConversations = readJson(`${AGY_BASE}/cache/last_conversations.json`) ?? {};
   const names = new Set(loadAgents(import.meta.dir).map((a) => a.process).filter(Boolean));
-  return out.trim().split("\n").map((l) => l.trim().split(/\s+/)).filter(([, , c]) => names.has(c)).map(([pid, et, comm]) => {
-    let cwd = ""; try { cwd = readlinkSync(`/proc/${pid}/cwd`); } catch {}
-    const sid = comm === "claude" ? readJson(`${homedir()}/.claude/sessions/${pid}.json`)?.sessionId : comm === "agy" ? agyConversations[cwd] : null;
-    return { pid: Number(pid), name: comm, seconds: Number(et), cwd: cwd.replace(homedir(), "~"), key: sid ? `${comm === "agy" ? "g" : "c"}:${sid}` : "" };
+  const hits = rows.filter((r) => names.has(r.name));
+  const cwds = procCwds(hits.map((r) => r.pid));
+  return hits.map((r) => {
+    const cwd = cwds.get(r.pid) ?? "";
+    const sid = r.name === "claude" ? readJson(`${homedir()}/.claude/sessions/${r.pid}.json`)?.sessionId : r.name === "agy" ? agyConversations[cwd] : null;
+    return { pid: r.pid, name: r.name, seconds: r.seconds, cwd: cwd.replace(homedir(), "~"), key: sid ? `${r.name === "agy" ? "g" : "c"}:${sid}` : "" };
   }).filter((a) => a.name !== "claude" || a.key); // claude without a session is a passing CLI call (e.g. the `claude agents` Overlook itself runs)
 }
 
@@ -687,16 +690,24 @@ function inShell(argv: string[], note = "") {
 const PANE_AGENTS = `${import.meta.dir}/cache/pane-agents.json`;
 const paneAgents: Record<string, { proc: string; session: string; cwd: string }> = readJson(PANE_AGENTS) ?? {};
 const savePaneAgents = () => { mkdirSync(dirname(PANE_AGENTS), { recursive: true }); writeFileSync(PANE_AGENTS, JSON.stringify(paneAgents)); };
-const paneOf = (pid: number) => { try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").find((x) => x.startsWith("OVERLOOK_PANE="))?.slice(14) ?? ""; } catch { return ""; } };
+const paneOf = (pid: number) => {
+  if (process.platform !== "linux") return "";
+  try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").find((x) => x.startsWith("OVERLOOK_PANE="))?.slice(14) ?? ""; } catch { return ""; }
+};
 // Each pane's Claude status, read with it (see waitsForYou): busy, idle or waiting, and the status time first seen.
 const paneStatus: Record<string, { session: string; base: number; status?: string; waitingFor?: string; statusUpdatedAt?: number }> = {};
 function notePaneAgents() {
   const live = listPtys().filter((t) => t.running).map((t) => t.id);
   if (!live.length) return;
+  const rows = psTable();
+  const ppidByPid = new Map(rows.map((r) => [r.pid, r.ppid]));
+  const ptyByPid = new Map<number, string>();
+  for (const id of live) { const p = getPty(id)?.proc.pid; if (p) ptyByPid.set(p, id); }
   const seen: typeof paneAgents = {}, pids: Record<string, number> = {};
   // Oldest last: the agent at the pane's prompt wins over a `claude -p` it runs (which inherits the pane too).
-  for (const a of agents().filter((x) => x.key).sort((x, y) => x.seconds - y.seconds)) {
-    const id = paneOf(a.pid);
+  for (const a of agents(rows).filter((x) => x.key).sort((x, y) => x.seconds - y.seconds)) {
+    const id = paneOf(a.pid) || findAncestorPane(a.pid, ppidByPid, ptyByPid);
+    if (!id) continue;
     seen[id] = { proc: a.name, session: a.key.slice(2), cwd: a.cwd.replace(/^~/, homedir()) }; pids[id] = a.pid;
   }
   const before = JSON.stringify(paneAgents);
@@ -793,15 +804,17 @@ async function gitOf(dir: string) {
   }));
   return pr ? { ...g, pr } : g;
 }
-const paneDir = (id: string) => {
-  const t = getPty(id);
-  if (!t || t.code !== undefined) return "";
-  if (paneAgents[id]?.cwd) return paneAgents[id].cwd;
-  try { return readlinkSync(`/proc/${t.proc.pid}/cwd`); } catch { return t.cwd; }
-};
 async function panesGit(ids: string[]) {
+  const capped = ids.slice(0, 50);
+  const pids = capped.map((id) => { const t = getPty(id); return t && t.code === undefined && !paneAgents[id]?.cwd ? t.proc.pid : 0; }).filter(Boolean);
+  const cwds = procCwds(pids);
   const out: Record<string, unknown> = {};
-  await Promise.all(ids.slice(0, 50).map(async (id) => { const d = paneDir(id), g = d && (await gitOf(d)); if (g) out[id] = g; }));
+  await Promise.all(capped.map(async (id) => {
+    const t = getPty(id);
+    const d = !t || t.code !== undefined ? "" : paneAgents[id]?.cwd || cwds.get(t.proc.pid) || t.cwd;
+    const g = d && (await gitOf(d));
+    if (g) out[id] = g;
+  }));
   return out;
 }
 function paneAgentSpec(id: string) {
@@ -847,7 +860,7 @@ async function ptySpec(q: URLSearchParams) {
 let ghosttyLook: any;
 async function ghosttyTheme() {
   if (ghosttyLook) return ghosttyLook;
-  const g = Bun.which("ghostty");
+  const g = findBin("ghostty");
   const out = g ? await new Response(Bun.spawn([g, "+show-config"], { stdout: "pipe", stderr: "ignore" }).stdout).text().catch(() => "") : "";
   const cfg = new Map<string, string>(), pal: string[] = [];
   for (const l of out.split("\n")) {
@@ -914,7 +927,7 @@ function settings() {
   const terminals = detectTerminals();
   const shells = detectShells();
   const defaultTerm = process.env.DEFAULT_TERMINAL || terminals.find((t) => t.id === "ghostty")?.id || terminals[0]?.id || "";
-  const fallbackTerm = process.env.TERMINAL_FALLBACK || (defaultTerm === "ghostty" ? "kitty" : "ghostty");
+  const fallbackTerm = process.env.TERMINAL_FALLBACK || (defaultTerm === "ghostty" ? (terminals.find((t) => ["kitty", "iterm2", "terminal"].includes(t.id))?.id ?? "kitty") : "ghostty");
   const defaultShell = process.env.DEFAULT_SHELL || (process.env.SHELL ? basename(process.env.SHELL) : "bash");
   return {
     vaultDir: ROOT, vaultLang, port: cfgPort, folder: img.folder, board: img.board,
@@ -1136,7 +1149,7 @@ async function handle(req: Request, port: number) {
     const terminals = detectTerminals();
     const shells = detectShells();
     const defaultTerm = process.env.DEFAULT_TERMINAL || terminals.find((t) => t.id === "ghostty")?.id || terminals[0]?.id || "";
-    const fallbackTerm = process.env.TERMINAL_FALLBACK || (defaultTerm === "ghostty" ? "kitty" : "ghostty");
+    const fallbackTerm = process.env.TERMINAL_FALLBACK || (defaultTerm === "ghostty" ? (terminals.find((t) => ["kitty", "iterm2", "terminal"].includes(t.id))?.id ?? "kitty") : "ghostty");
     const defaultShell = process.env.DEFAULT_SHELL || (process.env.SHELL ? basename(process.env.SHELL) : "bash");
     return json({
       terminals: terminals.map((t) => ({ ...t, isDefault: t.id === defaultTerm })),
@@ -1158,11 +1171,12 @@ async function handle(req: Request, port: number) {
 // asks, into cache/usage/agy.json in the same shape as Claude's; the most used group (Gemini, or Claude and GPT) counts.
 let agyUsageAt = 0;
 function refreshAgyUsage() {
-  if (Date.now() - agyUsageAt < 120_000 || !Bun.which("agy")) return;
+  const agy = findBin("agy");
+  if (Date.now() - agyUsageAt < 120_000 || !agy) return;
   agyUsageAt = Date.now();
   (async () => {
     mkdirSync(`${import.meta.dir}/cache/usage`, { recursive: true });
-    const proc = Bun.spawn(["agy", "-p", "/usage"], { cwd: `${import.meta.dir}/cache`, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const proc = Bun.spawn([agy, "-p", "/usage"], { cwd: `${import.meta.dir}/cache`, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
     const stop = setTimeout(() => proc.kill(), 60_000), out = await new Response(proc.stdout).text();
     clearTimeout(stop);
     const win = (name: string) => out.split("\n").map((l) => l.split("\t")).filter((c) => c.length >= 4 && c[1].trim() === name)

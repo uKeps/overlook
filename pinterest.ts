@@ -2,6 +2,7 @@
 // Secrets and tokens live in .env (outside git). Nothing here is logged; the frontend never talks to Pinterest.
 import { readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { findBin } from "./platform";
 
 const DIR = import.meta.dir;
 const ENV = `${DIR}/.env`;
@@ -20,7 +21,7 @@ let lastLog = "";
 const pending = new Set<string>(); // OAuth "state" values in flight
 
 // ImageMagick is optional: without it, images are served and kept at their original size.
-export const magick = (args: string[]) => !!Bun.which("magick") && Bun.spawnSync(["magick", ...args]).exitCode === 0;
+export const magick = (args: string[]) => { const m = findBin("magick"); return !!m && Bun.spawnSync([m, ...args]).exitCode === 0; };
 
 const logOnce = (msg: string) => { if (msg !== lastLog) { console.error(`pinterest: ${msg}`); lastLog = msg; } };
 
