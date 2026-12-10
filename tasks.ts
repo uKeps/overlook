@@ -2,10 +2,10 @@
 // API agents (Anthropic, or any OpenAI-compatible endpoint) work through four tools jailed to the vault's notes.
 // Tasks persist to cache/tasks.json (last 50 tasks). On startup, unfinished tasks are marked ended.
 import { safeUrl, tabInfo, agentDo } from "./browser";
+import { findBin, findAppBundle, fgProcess, hasGhosttyTerminfo, IS_MAC } from "./platform";
 import { resolve, dirname, relative, isAbsolute, sep, join, basename } from "node:path";
 import { realpathSync, existsSync, statSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { readFileSync as readProc } from "node:fs";
 import xtermHeadless from "@xterm/headless";
 import xtermSerialize from "@xterm/addon-serialize";
 const { Terminal: Headless } = xtermHeadless;
@@ -61,8 +61,8 @@ const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-opus-5", "claude-fab
 export function loadAgents(dir: string): Agent[] {
   try { return JSON.parse(readFileSync(`${dir}/agents.json`, "utf8")); } catch { return DEFAULTS; }
 }
-// A service manager's PATH often lacks ~/.local/bin, where most agent CLIs install themselves.
-const bin = (cmd: string) => Bun.which(cmd) ?? [`${homedir()}/.local/bin/${cmd}`].find(existsSync) ?? null;
+// A service manager's PATH (systemd, launchd) often lacks Homebrew, ~/.local/bin, and ~/.bun/bin.
+const bin = (cmd: string) => findBin(cmd);
 const keyOk = (a: Agent) => !a.key || !!process.env[a.key];
 export const efforts = (a: Agent) => a.efforts ?? (a.api === "anthropic" ? EFFORTS : []);
 export const models = (a: Agent) => (a.models ?? (a.model ? [a.model] : a.api === "anthropic" ? ANTHROPIC_MODELS : []))
@@ -141,7 +141,8 @@ export type RunOpts = { model?: string; effort?: string; routine?: string; cwd?:
 const SESSION_ID = /^[0-9a-f][0-9a-f-]{7,63}$/i; // never a leading "-": it lands in argv
 // Text that lands in argv as a value or positional (prompts) must not start with "-", or the CLI reads it as a flag.
 export const notFlag = (s: string) => (s.startsWith("-") ? ` ${s}` : s);
-const SYS_DIRS = ["/etc", "/proc", "/sys", "/boot", "/dev", "/root", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/var"];
+const SYS_DIRS = ["/etc", "/proc", "/sys", "/boot", "/dev", "/root", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/var",
+  ...(IS_MAC ? ["/System", "/Library", "/private/etc"] : [])];
 const shortDir = (p: string) => { const h = homedir(); return p === h ? "~" : p.startsWith(h + sep) ? "~/" + p.slice(h.length + 1) : p; };
 export function validCwd(root: string, raw?: string) {
   if (!raw?.trim()) return root;
@@ -186,7 +187,7 @@ export function listDirs(root: string, raw?: string, hidden = false) {
   const roots = [
     ["Vault", root], ["~", h], ["~/dev", `${h}/dev`], ["~/Documents", `${h}/Documents`],
     ["~/Downloads", `${h}/Downloads`], ["~/Desktop", `${h}/Desktop`],
-    ["/mnt", "/mnt"], [`/run/media/${userInfo().username}`, `/run/media/${userInfo().username}`], ["/", "/"],
+    ...(IS_MAC ? [["/Volumes", "/Volumes"]] : [["/mnt", "/mnt"], [`/run/media/${userInfo().username}`, `/run/media/${userInfo().username}`]]), ["/", "/"],
   ].filter(([, p]) => validCwd(root, p)).map(([label, p]) => ({ label, path: p, short: shortDir(p) }));
   return { path: dir, short: shortDir(dir), parent, roots, dirs, deep };
 }
@@ -424,8 +425,25 @@ export function startScheduler(root: string, dir: string) {
 export type TerminalInfo = { id: string; name: string; path: string; isDefault?: boolean };
 export type ShellInfo = { id: string; name: string; path: string; isDefault?: boolean };
 
-// Detect supported terminal emulators in heuristic order (Ghostty, Kitty, etc.)
-export function detectTerminals(): TerminalInfo[] {
+// Detect supported terminal emulators in heuristic order (Ghostty, iTerm2/Kitty, etc.)
+export function detectTerminals(platform: NodeJS.Platform = process.platform, exists: (p: string) => boolean = existsSync): TerminalInfo[] {
+  if (platform === "darwin") {
+    const macCandidates: { id: string; name: string; app: string; cli?: string }[] = [
+      { id: "ghostty", name: "Ghostty", app: "Ghostty.app", cli: "ghostty" },
+      { id: "iterm2", name: "iTerm2", app: "iTerm.app" },
+      { id: "kitty", name: "Kitty", app: "kitty.app", cli: "kitty" },
+      { id: "alacritty", name: "Alacritty", app: "Alacritty.app", cli: "alacritty" },
+      { id: "wezterm", name: "WezTerm", app: "WezTerm.app", cli: "wezterm" },
+      { id: "warp", name: "Warp", app: "Warp.app" },
+      { id: "terminal", name: "Terminal", app: "Terminal.app" },
+    ];
+    const list: TerminalInfo[] = [];
+    for (const c of macCandidates) {
+      const p = findAppBundle(c.app, exists) || (c.cli ? findBin(c.cli, platform, exists) : null);
+      if (p) list.push({ id: c.id, name: c.name, path: p });
+    }
+    return list;
+  }
   const candidates = [
     { id: "ghostty", name: "Ghostty" },
     { id: "kitty", name: "Kitty" },
@@ -440,7 +458,7 @@ export function detectTerminals(): TerminalInfo[] {
   ];
   const list: TerminalInfo[] = [];
   for (const c of candidates) {
-    const p = bin(c.id);
+    const p = findBin(c.id, platform, exists);
     if (p) list.push({ id: c.id, name: c.name, path: p });
   }
   return list;
@@ -483,18 +501,42 @@ export function detectShells(): ShellInfo[] {
   });
 }
 
-export function buildTerminalArgs(termId: string, cwd: string, cmdArgs: string[] = []): string[] {
+const shQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+const asQuote = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+
+export function buildTerminalArgs(termId: string, cwd: string, cmdArgs: string[] = [], opts?: { platform?: NodeJS.Platform; appPath?: string }): string[] {
+  const isMac = (opts?.platform ?? process.platform) === "darwin";
+  const appPath = opts?.appPath;
+  const openApp = isMac && !!appPath && appPath.endsWith(".app");
   switch (termId) {
+    case "terminal": {
+      const run = `cd ${shQuote(cwd)}${cmdArgs.length ? ` && ${cmdArgs.map(shQuote).join(" ")}` : ""}`;
+      return ["osascript", "-e", `tell application "Terminal" to do script "${asQuote(run)}"`, "-e", 'tell application "Terminal" to activate'];
+    }
+    case "iterm2": {
+      const run = `cd ${shQuote(cwd)}${cmdArgs.length ? ` && ${cmdArgs.map(shQuote).join(" ")}` : ""}`;
+      return ["osascript", "-e", 'tell application "iTerm"', "-e", "create window with default profile", "-e", `tell current session of current window to write text "${asQuote(run)}"`, "-e", "activate", "-e", "end tell"];
+    }
+    case "warp":
+      return ["open", "-na", appPath || "Warp", cwd];
     case "ghostty":
-      return ["ghostty", `--working-directory=${cwd}`, ...(cmdArgs.length ? ["-e", ...cmdArgs] : [])];
+      return openApp
+        ? ["open", "-na", appPath!, "--args", `--working-directory=${cwd}`, ...(cmdArgs.length ? ["-e", ...cmdArgs] : [])]
+        : ["ghostty", `--working-directory=${cwd}`, ...(cmdArgs.length ? ["-e", ...cmdArgs] : [])];
     case "kitty":
-      return ["kitty", `--directory=${cwd}`, ...cmdArgs];
+      return openApp
+        ? ["open", "-na", appPath!, "--args", `--directory=${cwd}`, ...cmdArgs]
+        : ["kitty", `--directory=${cwd}`, ...cmdArgs];
     case "xdg-terminal-exec":
       return ["xdg-terminal-exec", `--dir=${cwd}`, ...(cmdArgs.length ? ["--", ...cmdArgs] : [])];
     case "alacritty":
-      return ["alacritty", "--working-directory", cwd, ...(cmdArgs.length ? ["-e", ...cmdArgs] : [])];
+      return openApp
+        ? ["open", "-na", appPath!, "--args", "--working-directory", cwd, ...(cmdArgs.length ? ["-e", ...cmdArgs] : [])]
+        : ["alacritty", "--working-directory", cwd, ...(cmdArgs.length ? ["-e", ...cmdArgs] : [])];
     case "wezterm":
-      return ["wezterm", "start", "--cwd", cwd, ...(cmdArgs.length ? ["--", ...cmdArgs] : [])];
+      return openApp
+        ? ["open", "-na", appPath!, "--args", "start", "--cwd", cwd, ...(cmdArgs.length ? ["--", ...cmdArgs] : [])]
+        : ["wezterm", "start", "--cwd", cwd, ...(cmdArgs.length ? ["--", ...cmdArgs] : [])];
     case "foot":
       return ["foot", "-D", cwd, ...cmdArgs];
     case "gnome-terminal":
@@ -512,7 +554,7 @@ export function spawnTerminal(termId?: string, shellId?: string, targetCwd?: str
   }
 
   const terms = detectTerminals();
-  if (!terms.length) return "no terminal emulator found: install ghostty, kitty or xdg-terminal-exec";
+  if (!terms.length) return IS_MAC ? "no terminal emulator found: install Ghostty, iTerm2 or use Terminal.app" : "no terminal emulator found: install ghostty, kitty or xdg-terminal-exec";
 
   let cwd = targetCwd ? targetCwd.replace(/^~/, homedir()) : import.meta.dir;
   try {
@@ -533,16 +575,16 @@ export function spawnTerminal(termId?: string, shellId?: string, targetCwd?: str
 
   const cmdArgs = shellCmd ? [shellCmd] : [];
   try {
-    const args = buildTerminalArgs(chosenTerm.id, cwd, cmdArgs);
+    const args = buildTerminalArgs(chosenTerm.id, cwd, cmdArgs, { appPath: chosenTerm.path });
     Bun.spawn(args, { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
     return { ok: true, terminal: chosenTerm.id, shell: shellId, cwd, fallback: false };
   } catch (err: any) {
-    // Attempt fallback (e.g. ghostty fails -> fallback to kitty)
-    const fallbackId = process.env.TERMINAL_FALLBACK || (chosenTerm.id === "ghostty" ? "kitty" : "ghostty");
-    const fallbackTerm = terms.find((t) => t.id === fallbackId && t.id !== chosenTerm!.id);
+    // Attempt fallback (e.g. ghostty fails -> fallback to kitty or macOS Terminal)
+    const fallbackId = process.env.TERMINAL_FALLBACK || (chosenTerm.id === "ghostty" ? (IS_MAC ? "terminal" : "kitty") : "ghostty");
+    const fallbackTerm = terms.find((t) => t.id === fallbackId && t.id !== chosenTerm!.id) ?? terms.find((t) => t.id !== chosenTerm!.id);
     if (fallbackTerm) {
       try {
-        const fbArgs = buildTerminalArgs(fallbackTerm.id, cwd, cmdArgs);
+        const fbArgs = buildTerminalArgs(fallbackTerm.id, cwd, cmdArgs, { appPath: fallbackTerm.path });
         Bun.spawn(fbArgs, { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
         return { ok: true, terminal: fallbackTerm.id, shell: shellId, cwd, fallback: true };
       } catch (fbErr: any) {
@@ -567,7 +609,7 @@ const ptys = new Map<string, Pty>();
 const TAIL = 512_000;
 // A headless copy of each terminal (xterm.js, the engine the pane renders with), so another agent can read what a
 // pane shows: TUIs redraw in place, so the raw output stream says little.
-export const GHOSTTY_TERM = ["/usr/share/terminfo/x/xterm-ghostty", `${homedir()}/.terminfo/x/xterm-ghostty`].some(existsSync) ? "xterm-ghostty" : "xterm-256color";
+export const GHOSTTY_TERM = hasGhosttyTerminfo() ? "xterm-ghostty" : "xterm-256color";
 // (ghostty-web's WASM core was dropped: it corrupted rows on a column resize of a colourful screen, then faulted and
 // could loop forever, freezing the server. xterm.js reflows correctly and has no shared heap to poison.)
 const mirrorOf = (cols: number, rows: number) => {
@@ -702,9 +744,9 @@ export function resizePty(t: Pty, cols: number, rows: number) {
   }, 80);
 }
 // Is the pane's shell at its prompt (nothing running in the foreground)? The terminal's foreground process group
-// (/proc stat field 8) is then the shell's own. Linux only; elsewhere it says no.
+// (/proc stat on Linux, ps tpgid on macOS) is then the shell's own.
 function atPrompt(t: Pty) {
-  try { return Number(readProc(`/proc/${t.proc.pid}/stat`, "utf8").split(") ")[1].split(" ")[5]) === t.proc.pid; } catch { return false; }
+  return fgProcess(t.proc.pid).atPrompt;
 }
 
 // What a pane shows: its screen plus recent scrollback, as plain text (wide characters' spacer cells skipped).
@@ -843,7 +885,7 @@ const vaultFile = (path: string) => {
 };
 // The program in the pane's foreground (its terminal's foreground process group), e.g. "claude", or the shell itself.
 function fgName(t: Pty) {
-  try { const pg = readProc(`/proc/${t.proc.pid}/stat`, "utf8").split(") ")[1].split(" ")[5]; return readProc(`/proc/${pg}/comm`, "utf8").trim(); } catch { return ""; }
+  return fgProcess(t.proc.pid).name;
 }
 const agentNames = () => new Set(loadAgents(import.meta.dir).map((a) => a.process).filter(Boolean) as string[]);
 // What an item says: a note's text, or for a terminal, who it is, its screen, and how to reach it.
@@ -1050,18 +1092,18 @@ export function openIn(a: Agent, label: string, cwd: string, session = "") {
     const terms = detectTerminals();
     const envPref = process.env.DEFAULT_TERMINAL;
     const term = terms.find((t) => t.id === envPref) || terms.find((t) => t.id === "ghostty") || terms[0];
-    if (!term) return "no terminal found: install ghostty, kitty, xdg-terminal-exec or set DEFAULT_TERMINAL in .env";
+    if (!term) return IS_MAC ? "no terminal found: install Ghostty, iTerm2 or set DEFAULT_TERMINAL in .env" : "no terminal found: install ghostty, kitty, xdg-terminal-exec or set DEFAULT_TERMINAL in .env";
     const targetBin = bin(rest[0]) ?? rest[0];
     const targetArgs = [targetBin, ...rest.slice(1)];
-    args = buildTerminalArgs(term.id, cwd, targetArgs);
+    args = buildTerminalArgs(term.id, cwd, targetArgs, { appPath: term.path });
     try {
       Bun.spawn(args, { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
       return true;
     } catch (err: any) {
-      const fallbackId = process.env.TERMINAL_FALLBACK || (term.id === "ghostty" ? "kitty" : "ghostty");
-      const fallbackTerm = terms.find((t) => t.id === fallbackId && t.id !== term.id);
+      const fallbackId = process.env.TERMINAL_FALLBACK || (term.id === "ghostty" ? (IS_MAC ? "terminal" : "kitty") : "ghostty");
+      const fallbackTerm = terms.find((t) => t.id === fallbackId && t.id !== term.id) ?? terms.find((t) => t.id !== term.id);
       if (fallbackTerm) {
-        const fbArgs = buildTerminalArgs(fallbackTerm.id, cwd, targetArgs);
+        const fbArgs = buildTerminalArgs(fallbackTerm.id, cwd, targetArgs, { appPath: fallbackTerm.path });
         Bun.spawn(fbArgs, { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
         return true;
       }
