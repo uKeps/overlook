@@ -2202,7 +2202,7 @@ test("canvas terminal: a real PTY over /ws/pty, only for Overlook's own pages", 
   expect(closed).toBe(4001);
   expect(out).toContain("process exited");
   expect(out).toContain("20 90");
-  expect(out).toMatch(/\/dev\/pts\/\d+/);
+  expect(out).toMatch(/\/dev\/(pts\/|ttys)\d+/);
   await Bun.sleep(100);
   expect((await (await fetch(`${BASE}/api/pty`)).json()).sessions.some((x: any) => x.id === "t_pty")).toBe(false); // exited + unwatched: reaped
 
