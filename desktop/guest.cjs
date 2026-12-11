@@ -19,9 +19,10 @@ addEventListener("keydown", (e) => { if (e.key === "Alt" && !e.repeat) ipcRender
 addEventListener("keyup", (e) => { if (e.key === "Alt") ipcRenderer.sendToHost("alt", false); }, true);
 addEventListener("blur", () => ipcRenderer.sendToHost("alt", false));
 addEventListener("keydown", (e) => {
-  const c = (e.ctrlKey || e.metaKey) && !e.altKey, alt = e.altKey && !e.ctrlKey && !e.metaKey;
-  const act = alt && e.key === "ArrowLeft" ? () => history.back()
-    : alt && e.key === "ArrowRight" ? () => history.forward()
+  const c = (e.ctrlKey || e.metaKey) && !e.altKey, alt = e.altKey && !e.ctrlKey && !e.metaKey, cmd = e.metaKey && !e.ctrlKey && !e.altKey;
+  const editing = e.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "");
+  const act = (alt && e.key === "ArrowLeft") || (cmd && (e.code === "BracketLeft" || (!editing && e.key === "ArrowLeft"))) ? () => history.back()
+    : (alt && e.key === "ArrowRight") || (cmd && (e.code === "BracketRight" || (!editing && e.key === "ArrowRight"))) ? () => history.forward()
     : e.key === "F5" || (c && e.code === "KeyR") ? () => location.reload()
     : c && e.code === "KeyL" ? () => ipcRenderer.sendToHost("url")
     : c && ["Equal", "NumpadAdd"].includes(e.code) ? () => ipcRenderer.sendToHost("zoom", 1)

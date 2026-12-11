@@ -58,3 +58,22 @@ jobs:
       # and page, runs CLI and API agents against fake providers; also parses both frontends.
       - name: Smoke test
         run: bun test
+
+  check-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Smoke test (macOS)
+        run: bun test

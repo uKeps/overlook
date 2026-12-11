@@ -1696,20 +1696,23 @@ function bindTerminalKeys(st, p) {
       deleteSelectedPanes();
       return false;
     }
-    if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
+    const isMac = /Mac|iPhone|iPad/i.test(navigator?.platform || navigator?.userAgent || "");
+    const macCmd = isMac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (e.type !== "keydown") return true;
+    if (!macCmd && (!e.ctrlKey || e.altKey || e.metaKey)) return true;
     if (e.code === "KeyC") {
       const sel = st.term.getSelection();
-      if (!e.shiftKey && !sel) return true;
+      if (!macCmd && !e.shiftKey && !sel) return true;
       e.preventDefault();
       e.stopPropagation();
       if (sel) {
         copySel(sel);
-        if (!e.shiftKey) st.term.clearSelection?.();
+        if (macCmd || !e.shiftKey) st.term.clearSelection?.();
       }
       return false;
     }
     if (e.code === "KeyV") {
-      const seq = pasteSeq, raw = !e.shiftKey;
+      const seq = pasteSeq, raw = !macCmd && !e.shiftKey;
       ctrlVPending = raw;
       setTimeout(() => {
         if (pasteSeq !== seq || terms.get(p.id) !== st || !st.term) return;
@@ -3109,7 +3112,8 @@ function mountBrowser(feed, p) {
   // (Ctrl+Alt on Windows) types its character. Ctrl+V pastes the clipboard of this machine, which the headless browser
   // can't read itself; Ctrl+= / Ctrl+- / Ctrl+0 zoom the page.
   // what the browser itself would do with these keys (they'd go to Overlook's own page otherwise, or nowhere)
-  const navKey = (e) => (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowLeft" ? "back" : e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowRight" ? "fwd"
+  const navKey = (e) => ((e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowLeft") || (e.metaKey && !e.ctrlKey && !e.altKey && e.code === "BracketLeft") ? "back"
+    : (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowRight") || (e.metaKey && !e.ctrlKey && !e.altKey && e.code === "BracketRight") ? "fwd"
     : e.key === "F5" || ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === "KeyR") ? "reload" : (e.ctrlKey || e.metaKey) && !e.altKey && e.code === "KeyL" ? "url" : "");
   view.addEventListener("br-nav", (e) => out({ t: e.detail }));
   const key = (e, up) => {
@@ -6664,8 +6668,9 @@ document.addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (e.key === "Delete" && orchSelected.size > 0 && route().pg === "agents" && !orchMax && !document.querySelector("dialog[open]")) {
-    if (!sketchOn && !e.target.closest("input, textarea, select, [contenteditable]")) {
+  const macBackspace = e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey && /Mac/i.test(navigator?.platform || navigator?.userAgent || "");
+  if (((e.key === "Delete" && orchSelected.size > 0) || (macBackspace && orchSelected.size > 0)) && route().pg === "agents" && !orchMax && !document.querySelector("dialog[open]")) {
+    if (!sketchOn && !e.target.closest("input, textarea, select, [contenteditable], .xterm")) {
       e.preventDefault();
       deleteSelectedPanes();
       return;
