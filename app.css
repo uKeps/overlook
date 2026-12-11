@@ -1,55 +1,64 @@
-/* Overlook: dark glass over the art of the card in focus, one accent colour. Themes swap the base colours. */
+/* Overlook: the look of a macOS app in dark mode. System type, system blue, hairlines, and translucent material
+   (--vibrancy) on what floats: the dock, menus, sheets. Themes swap the base colours. */
 :root {
   color-scheme: dark;
+  /* Glass. --wall is the wallpaper; --sheet the page laid on it; --glass a panel inside the sheet; --material what
+     floats over the page (dock, bar, menus), which also blurs what is under it. */
   /* A theme sets the base colours below (see the themes at the end); everything else is mixed from them. */
-  --bg: #0a0b0d; --surface: #16171b; --surface-2: #28292e;
-  --ink: #f3efe9; --accent: #f4b88f; --accent-ink: #2b1a0f; --accent-2: #8fc7f4;
-  --ok: #82d9a8; --bad: #ff8f80; --warn: #f2cf7a;
-  --p1: #f4b88f; --p2: #8fc7f4; --p3: #c9a3ff; --p4: #9be3b5; --p5: #f2cf7a; --p6: #ff8f80; /* graph areas */
+  --bg: #0c0d1a; --surface: #1f2029; --surface-2: #2e2f3a;
+  --ink: #f5f5f7; --accent: #0a84ff; --accent-ink: #fff; --accent-2: #bf5af2;
+  --ok: #30d158; --bad: #ff453a; --warn: #ffd60a;
+  --p1: #0a84ff; --p2: #64d2ff; --p3: #bf5af2; --p4: #30d158; --p5: #ffd60a; --p6: #ff375f; /* graph areas */
   /* The blurred art behind the page: in full colour by default; a theme keeps only its light and shade (luminosity)
      so the colour comes from the theme's own backdrop underneath. */
   --amb-blend: normal; --amb-opacity: 1;
-  --glass: color-mix(in srgb, var(--surface) 55%, transparent); --glass-2: color-mix(in srgb, var(--surface-2) 62%, transparent);
-  --line: color-mix(in srgb, var(--ink) 9%, transparent);
+  --wall: radial-gradient(70% 60% at 12% 0%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 70%), radial-gradient(60% 55% at 92% 18%, color-mix(in srgb, var(--accent-2) 24%, transparent), transparent 70%), var(--bg);
+  --sheet: color-mix(in srgb, var(--surface) 64%, transparent);
+  --glass: color-mix(in srgb, var(--ink) 6%, transparent); --glass-2: color-mix(in srgb, var(--ink) 11%, transparent);
+  --line: color-mix(in srgb, var(--ink) 10%, transparent);
+  /* What floats: a translucent fill over a blur of what is under it, a light hairline, a deep soft shadow. */
+  --material: color-mix(in srgb, var(--surface) 58%, transparent); --vibrancy: saturate(190%) blur(30px);
+  --hairline: color-mix(in srgb, var(--ink) 16%, transparent);
+  --float-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), 0 18px 50px rgba(0, 0, 0, .38);
+  --win-shadow: 0 0 0 .5px rgb(0 0 0 / .55), 0 2px 6px rgb(0 0 0 / .18), 0 14px 36px rgb(0 0 0 / .32); --win-shadow-on: 0 0 0 .5px rgb(0 0 0 / .55), 0 4px 10px rgb(0 0 0 / .22), 0 28px 70px rgb(0 0 0 / .5);
   --muted: color-mix(in srgb, var(--ink) 64%, transparent); --faint: color-mix(in srgb, var(--ink) 60%, transparent);
-  --r: 18px;
+  --r: 20px;
   /* Motion: one curve for everything that arrives, moves or settles, a quicker one for what leaves, and four durations.
      Only transform and opacity animate (the GPU composites them); app.js mirrors them (EASE, T3, T4). */
-  --ease: cubic-bezier(.16, 1, .3, 1); --ease-in: cubic-bezier(.4, 0, 1, 1);
-  --t1: .12s; --t2: .18s; --t3: .26s; --t4: .45s; /* hover/tint · menus, pops, exits · cards, panels · travel */
+  --ease: cubic-bezier(.32, .72, 0, 1); --spring: linear(0, .006, .025 2.8%, .101 6.1%, .539 18.9%, .721 25.3%, .849 31.5%, .937 38.1%, .968 41.8%, .991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.9%, 1); --ease-in: cubic-bezier(.4, 0, 1, 1);
+  --t1: .14s; --t2: .2s; --t3: .3s; --t4: .5s; /* hover/tint · menus, pops, exits · cards, panels · travel */
   /* Floating panels (calendar, dock): a soft settle on the way in, a quicker exit after a short grace period. */
   --float-in: opacity var(--t3) var(--ease), transform var(--t4) var(--ease), visibility 0s;
   --float-out: opacity var(--t2) var(--ease-in) .16s, transform var(--t3) var(--ease-in) .16s, visibility 0s .42s;
   --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px);
-  --display: "Instrument Sans", system-ui, sans-serif; --body: "Instrument Sans", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
+  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif; --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif; --mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
 }
-* { box-sizing: border-box; margin: 0; }
+* { box-sizing: border-box; margin: 0; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent; }
+::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 html { background: var(--bg); overflow-x: hidden; }
-body { min-height: 100vh; color: var(--ink); font: 400 14px/1.55 var(--body); -webkit-font-smoothing: antialiased; overflow-x: clip; padding: 0 32px 140px; }
+body { min-height: 100vh; color: var(--ink); font: 400 14px/1.5 var(--body); letter-spacing: -.006em; -webkit-font-smoothing: antialiased; overflow-x: clip; padding: 0 32px 140px; }
 body.dock-float { padding-bottom: 76px; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
 [hidden] { display: none !important; } /* component display rules must not win over hidden */
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
-kbd { font: 500 10px var(--mono); color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; border-radius: 10px; }
+kbd { font: 500 10.5px var(--body); color: var(--faint); background: color-mix(in srgb, var(--ink) 8%, transparent); border-radius: 4px; padding: 1px 5px; }
 
 /* Background: the theme's backdrop, two blurred layers of the art crossfading over it, and a vignette on top. */
 /* A 160px image already blurred on the server; stretching it is the blur, no filter. */
-body::before { content: ""; position: fixed; inset: 0; z-index: -3; pointer-events: none;
-  background: radial-gradient(70% 60% at 12% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
-    radial-gradient(60% 55% at 92% 18%, color-mix(in srgb, var(--accent-2) 16%, transparent), transparent 70%), var(--bg); }
+body::before { content: ""; position: fixed; inset: 0; z-index: -3; pointer-events: none; background: var(--wall); }
 .amb { position: fixed; inset: 0; z-index: -2; background: center / cover no-repeat; opacity: 0; mix-blend-mode: var(--amb-blend); transition: opacity 1.2s ease; will-change: opacity; }
 .amb.on { opacity: var(--amb-opacity); }
 body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(120% 80% at 50% 0%, transparent 30%, color-mix(in srgb, var(--bg) 55%, transparent) 75%, color-mix(in srgb, var(--bg) 90%, transparent)); }
 
 /* No backdrop-filter: the background is already blurred, and blur over blur costs frames on every repaint. */
-.glass { background: color-mix(in srgb, var(--surface) 55%, transparent); border: 1px solid var(--line); }
-.btn { height: 34px; padding: 0 14px; border-radius: 10px; display: inline-flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; transition: background .2s, border-color .2s, transform .2s var(--ease); white-space: nowrap; }
-.btn:hover { background: var(--glass-2); border-color: rgba(255, 255, 255, .16); }
-.btn.peach { background: var(--accent); color: var(--accent-ink); border: 0; }
-.btn.peach kbd { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent-ink) 25%, transparent); }
-.btn.peach:hover { background: color-mix(in srgb, var(--accent) 80%, white); transform: translateY(-1px); }
+.glass { background: var(--glass); border: 1px solid var(--line); }
+.btn { height: 34px; padding: 0 15px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; transition: background .2s, border-color .2s, transform .2s var(--ease); white-space: nowrap; }
+.btn:hover { background: var(--glass-2); border-color: color-mix(in srgb, var(--ink) 16%, transparent); }
+.btn.peach { background: var(--accent); color: var(--accent-ink); border: 0; box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent); }
+.btn.peach kbd { color: var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 18%, transparent); }
+.btn.peach:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
 .btn[disabled] { opacity: .5; pointer-events: none; }
 
 /* Top bar */
@@ -83,8 +92,8 @@ body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-event
 .day .m { display: flex; gap: 3px; height: 5px; }
 .day .m i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .day .m i.s { background: var(--accent-2); }
-.day .m i.r { background: rgba(255, 255, 255, .8); }
-.day .m i.d { background: rgba(255, 255, 255, .4); }
+.day .m i.r { background: color-mix(in srgb, var(--ink) 80%, transparent); }
+.day .m i.d { background: color-mix(in srgb, var(--ink) 40%, transparent); }
 .day.today .m i { background: var(--accent); }
 .wk-sep { width: 1px; background: var(--line); margin: 6px 6px; }
 .cal-side { display: flex; align-items: center; gap: 4px; }
@@ -114,14 +123,13 @@ body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-event
 .cd-line small { color: var(--faint); font-size: 12px; flex: 1; }
 .cd-add input, .cd-add textarea { background: rgba(0, 0, 0, .25); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); font: 14px var(--body); padding: 0 12px; height: 34px; outline: none; }
 .cd-add input:focus, .cd-add textarea:focus { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
-.cd-add input[type=time] { color-scheme: dark; }
 #cd-title { flex: 1; min-width: 160px; }
 .cd-add textarea { height: auto; padding: 8px 12px; resize: vertical; font: 14px/1.5 var(--body); }
 /* Floating: a small pill in the middle of the top bar. Hovering it, focusing inside or opening a day drops the
    calendar into the strip's usual place, over the page, and it folds back up when you leave. */
 .cal.float { position: absolute; top: 26px; left: 50%; translate: -50% 0; z-index: 30; width: min(1240px, calc(100vw - 48px)); padding: 0; background: none; border-color: transparent; pointer-events: none; }
 .cal.float .cal-pill { pointer-events: auto; display: flex; align-items: center; gap: 8px; width: max-content; height: 34px; margin: 0 auto; padding: 0 16px; border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, .16); background: color-mix(in srgb, var(--surface-2) 88%, transparent); box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); background: color-mix(in srgb, var(--surface-2) 88%, transparent); box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
   color: var(--ink); font-size: 13px; transition: opacity .3s var(--ease), transform .45s var(--ease), border-color .3s; }
 .cal.float .cal-pill:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .cal.float .cal-pill b { color: var(--ink); font-weight: 600; }
@@ -148,7 +156,7 @@ body.cal-float main { padding-top: 84px; }
   transition: transform .65s var(--ease), opacity .65s var(--ease);
   will-change: transform, opacity;
   box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
-  border: 1px solid rgba(255, 255, 255, .11);
+  border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
   display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; padding: 24px 24px 24px 40px;
 }
 .card::before {
@@ -171,7 +179,7 @@ body.cal-float main { padding-top: 84px; }
 .card-foot { display: flex; align-items: center; gap: 12px; }
 .card-pin {
   position: relative; height: 100%; border-radius: 16px; overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, .13); background: var(--bg);
+  border: 1px solid color-mix(in srgb, var(--ink) 13%, transparent); background: var(--bg);
   box-shadow: 0 16px 40px rgba(0, 0, 0, .4);
 }
 .card-pin img { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; transition: transform .5s var(--ease); }
@@ -190,7 +198,7 @@ body.cal-float main { padding-top: 84px; }
 .lost { display: grid; justify-items: center; gap: 4px; padding: 40px 0 20px; color: var(--faint); }
 .lost ascii-art { font-size: 9px; line-height: 1.1; color: var(--muted); }
 .pin-pick { position: absolute; left: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 12px; font-weight: 500;
-  background: color-mix(in srgb, var(--surface) 78%, transparent); border: 1px solid rgba(255, 255, 255, .16); color: var(--ink); opacity: 0; transition: opacity .2s, border-color .2s; }
+  background: color-mix(in srgb, var(--surface) 78%, transparent); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); color: var(--ink); opacity: 0; transition: opacity .2s, border-color .2s; }
 .pin-pick:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .card-pin:hover .pin-pick, .pin-pick:focus-visible { opacity: 1; }
 .card.side .pin-pick { display: none; }
@@ -209,7 +217,7 @@ body.cal-float main { padding-top: 84px; }
 .navb { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; z-index: 10; }
 .navb.l { left: 0; } .navb.r { right: 0; }
 .dots { position: absolute; bottom: -18px; left: 50%; translate: -50% 0; display: flex; gap: 6px; z-index: 10; }
-.dots i { width: 6px; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .28); transition: width .4s var(--ease), background .4s; cursor: pointer; }
+.dots i { width: 6px; height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 28%, transparent); transition: width .4s var(--ease), background .4s; cursor: pointer; }
 .dots i.on { width: 22px; background: var(--accent); }
 
 /* Tiles below the carousel */
@@ -259,7 +267,7 @@ h3 { font: 600 13.5px var(--body); color: var(--muted); margin: 30px 0 12px; }
 .prose > * + * { margin-top: 14px; }
 .prose h2, .prose h3 { font: 700 20px var(--display); color: var(--ink); margin-top: 30px; text-transform: none; letter-spacing: -.01em; }
 .prose a { color: var(--accent); border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
-.prose code { font: 13px var(--mono); background: rgba(255, 255, 255, .07); padding: 1px 6px; border-radius: 5px; }
+.prose code { font: 13px var(--mono); background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 1px 6px; border-radius: 5px; }
 .prose pre { background: rgba(0, 0, 0, .35); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; line-height: 1.5; }
 .prose .mermaid { background: rgba(0, 0, 0, .25); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; text-align: center; }
 .prose pre code { background: none; padding: 0; }
@@ -385,16 +393,16 @@ a.ag.link:hover { background: var(--glass-2); border-color: color-mix(in srgb, v
 .set-row input { flex: 1; min-width: 100px; height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, .25); color: var(--ink); font: 14px var(--body); outline: none; }
 .set-row input:focus, .task textarea.code:focus { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 .task textarea.code { font: 12.5px/1.55 var(--mono); background: rgba(0, 0, 0, .25); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; resize: vertical; }
-.pick { appearance: none; height: 34px; background: rgba(255, 255, 255, .05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23f3efe9' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); font: 500 13px var(--body); padding: 0 32px 0 14px; cursor: pointer; transition: border-color .2s; }
-.pick:hover, .pick:focus-visible { border-color: rgba(255, 255, 255, .22); outline: none; }
+.pick { appearance: none; height: 34px; background: color-mix(in srgb, var(--ink) 5%, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.2' stroke-linecap='round'stroke-linejoin='round'%3E%3Cpath d='m8 9 4-4 4 4M8 15l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 11px center; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); font: 500 13px var(--body); padding: 0 32px 0 14px; cursor: pointer; transition: border-color .2s; }
+.pick:hover, .pick:focus-visible { border-color: color-mix(in srgb, var(--ink) 22%, transparent); outline: none; }
 .pick option { background: var(--surface); color: var(--ink); }
-.seg { display: inline-flex; height: 34px; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255, 255, 255, .03); }
-.seg button { border: 0; background: none; color: var(--muted); font: 500 12px var(--body); padding: 0 11px; border-radius: 999px; cursor: pointer; transition: background .2s, color .2s; }
+.seg { display: inline-flex; height: 34px; padding: 3px; gap: 2px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.seg button { border: 0; background: none; color: var(--muted); font: 500 12px var(--body); padding: 0 12px; border-radius: 999px; cursor: pointer; transition: background .2s, color .2s; }
 .seg button:hover { color: var(--ink); }
-.seg button.on { background: var(--accent); color: var(--accent-ink); }
+.seg button.on { background: color-mix(in srgb, var(--surface) 92%, var(--ink)); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .22); }
 .needs { border-radius: var(--r); padding: 14px 18px; margin-bottom: 12px; border-color: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--ink); }
 .needs b { display: block; color: var(--accent); font-size: 12.5px; margin-bottom: 4px; }
-.needs code { font: 12.5px var(--mono); background: rgba(255, 255, 255, .07); padding: 0 5px; border-radius: 4px; }
+.needs code { font: 12.5px var(--mono); background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 0 5px; border-radius: 4px; }
 .ag .need { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ev { align-items: flex-start; }
 .ev .who { min-width: 96px; padding-top: 2px; }
@@ -403,7 +411,7 @@ a.ag.link:hover { background: var(--glass-2); border-color: color-mix(in srgb, v
 .ev.you .txt { color: var(--ink); }
 .ev.text .txt { color: var(--ink); }
 .ev .txt b { font-weight: 600; }
-.ev .txt code { font: 12.5px var(--mono); background: rgba(255, 255, 255, .07); padding: 0 5px; border-radius: 4px; }
+.ev .txt code { font: 12.5px var(--mono); background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 0 5px; border-radius: 4px; }
 .ev.tool .who, .ev.result .who { color: var(--faint); }
 .ev.tool .txt { font: 12.5px var(--mono); color: var(--muted); }
 .ev.result .txt { font: 12px var(--mono); color: var(--faint); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
@@ -412,33 +420,60 @@ a.ag.link:hover { background: var(--glass-2); border-color: color-mix(in srgb, v
 
 /* Dock */
 .dockwrap { position: fixed; bottom: 22px; left: 50%; translate: -50% 0; z-index: 10; display: grid; justify-items: center; }
-.dock { display: flex; align-items: center; gap: 6px; padding: 8px; border-radius: 22px; background: var(--surface); box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
+.dock { display: flex; align-items: center; gap: 4px; padding: 7px; border-radius: 24px; background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy); border-color: var(--hairline); box-shadow: var(--float-shadow); }
 .dock-pill { display: none; }
 /* Floating dock: a pill at the bottom; hovering or focusing it rises the dock over it. */
-.dockwrap.float .dock-pill { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .16);
-  background: color-mix(in srgb, var(--surface-2) 88%, transparent); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); color: var(--ink); font-size: 13px; font-weight: 500;
+.dockwrap.float .dock-pill { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--hairline);
+  background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy); box-shadow: var(--float-shadow); color: var(--ink); font-size: 13px; font-weight: 500;
   transition: opacity var(--t3) var(--ease), transform var(--t4) var(--ease); }
 .dockwrap.float .dock-pill svg { color: var(--accent); }
-.dockwrap.float .dock-pill .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font: 700 10px/18px var(--body); text-align: center; }
-.dockwrap.float .dock { position: absolute; bottom: 0; left: 50%; translate: -50% 0; box-shadow: 0 30px 80px rgba(0, 0, 0, .6); background: var(--surface);
-  opacity: 0; visibility: hidden; transform: translateY(16px) scale(.94); transform-origin: bottom center; transition: var(--float-out); }
-.dockwrap.float:is(:hover, :focus-within, .open) .dock { opacity: 1; visibility: visible; transform: none; transition: var(--float-in); }
-.dockwrap.float:is(:hover, :focus-within, .open) .dock-pill { opacity: 0; transform: scale(.9); }
-.dock a, .dock button { position: relative; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: var(--muted); transition: background .2s, color .2s, transform .16s var(--ease); transform-origin: center bottom; }
-.dock a:hover, .dock button:hover { background: var(--glass-2); color: var(--ink); transform: translateY(-3px); }
-.dock a.on { background: rgba(255, 255, 255, .1); color: var(--ink); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
-.dock a.on::after { content: ""; position: absolute; bottom: -8px; width: 26px; height: 3px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
-.dock .sep { width: 1px; height: 28px; background: var(--line); margin: 0 4px; }
-.dock .badge { position: absolute; top: 4px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font: 700 10px/16px var(--body); }
-.dock [data-tip]:hover::before { content: attr(data-tip); position: absolute; bottom: 60px; padding: 4px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--ink); font-size: 12px; white-space: nowrap; border: 1px solid var(--line); pointer-events: none; }
+.dockwrap.float .dock-pill .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--bad); color: #fff; font: 700 10px/18px var(--body); text-align: center; }
+/* Opening, the pill swells into the dock: the dock grows out of the pill's place on a soft spring while the pill fades
+   into it, and the icons rise one after the other. Closing is the same way back, a little quicker, after a short grace.
+   The icons use translate/scale (not transform): transform is the magnification's (magnify in app.js). */
+.dockwrap.float .dock { position: absolute; bottom: 0; left: 50%; translate: -50% 0; transform-origin: 50% 100%;
+  opacity: 0; visibility: hidden; transform: scale(.4, .7);
+  transition: opacity .26s var(--ease-in) .2s, transform .36s var(--ease-in) .16s, visibility 0s .56s; }
+.dockwrap.float:is(:hover, :focus-within, .open) .dock { opacity: 1; visibility: visible; transform: none;
+  transition: opacity .22s ease-out, transform .62s var(--spring), visibility 0s; }
+.dockwrap.float .dock-pill { transform-origin: 50% 100%; transition: opacity .3s ease-out .3s, transform .5s var(--spring) .2s; }
+.dockwrap.float:is(:hover, :focus-within, .open) .dock-pill { opacity: 0; transform: scale(1.7, 1.3); transition: opacity .18s ease-out, transform .45s var(--ease); }
+.dockwrap.float .dock > * { --d: 0ms; opacity: 0; translate: 0 14px; scale: .6;
+  transition: background .2s, color .2s, transform .16s var(--ease), opacity .16s var(--ease-in) .1s, translate .3s var(--ease-in) .1s, scale .3s var(--ease-in) .1s; }
+.dockwrap.float:is(:hover, :focus-within, .open) .dock > * { opacity: 1; translate: none; scale: 1;
+  transition: background .2s, color .2s, transform .16s var(--ease), opacity .3s ease-out var(--d), translate .6s var(--spring) var(--d), scale .6s var(--spring) var(--d); }
+.dockwrap.float .dock > :nth-child(1) { --d: 62ms; }
+.dockwrap.float .dock > :nth-child(2) { --d: 84ms; }
+.dockwrap.float .dock > :nth-child(3) { --d: 106ms; }
+.dockwrap.float .dock > :nth-child(4) { --d: 128ms; }
+.dockwrap.float .dock > :nth-child(5) { --d: 150ms; }
+.dockwrap.float .dock > :nth-child(6) { --d: 172ms; }
+.dockwrap.float .dock > :nth-child(7) { --d: 194ms; }
+.dockwrap.float .dock > :nth-child(8) { --d: 216ms; }
+.dockwrap.float .dock > :nth-child(9) { --d: 238ms; }
+.dockwrap.float .dock > :nth-child(10) { --d: 260ms; }
+.dockwrap.float .dock > :nth-child(11) { --d: 282ms; }
+.dockwrap.float .dock > :nth-child(12) { --d: 304ms; }
+.dockwrap.float .dock > :nth-child(13) { --d: 326ms; }
+.dockwrap.float .dock > :nth-child(14) { --d: 348ms; }
+.dock a, .dock button { position: relative; width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; color: color-mix(in srgb, var(--ink) 78%, transparent); transition: background .2s, color .2s, transform .16s var(--ease); transform-origin: center bottom; }
+.dock a:hover, .dock button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.dock a.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); box-shadow: inset 0 0 0 .5px var(--hairline); }
 .dock .spark { color: var(--accent); }
+.dock a.on::after { content: ""; position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 80%, transparent); } /* the dot under a running app */
+.dock .sep { width: 1px; height: 28px; background: var(--line); margin: 0 5px; }
+.dock .badge { position: absolute; top: 1px; right: 1px; box-shadow: 0 1px 3px rgb(0 0 0 / .3); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--bad); color: #fff; font: 700 10px/16px var(--body); }
+.dock [data-tip]:hover::before { content: attr(data-tip); position: absolute; bottom: 62px; padding: 4px 11px; border-radius: 999px; background: color-mix(in srgb, var(--surface-2) 94%, transparent); color: var(--ink); font-size: 12px; white-space: nowrap; border: 1px solid var(--line); pointer-events: none; }
+
 
 /* Dialogs */
-dialog { margin: auto; border-radius: 20px; color: var(--ink); padding: 22px; background: color-mix(in srgb, var(--surface) 82%, transparent); }
-dialog::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4px); }
+dialog { margin: auto; border-radius: 24px; color: var(--ink); padding: 22px; background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy); border-color: var(--hairline); box-shadow: var(--float-shadow), 0 40px 100px rgba(0, 0, 0, .4); }
+dialog[open] { animation: sheet-in var(--t3) var(--ease); }
+@keyframes sheet-in { from { opacity: 0; transform: scale(.96); } }
+dialog::backdrop { background: rgba(0, 0, 0, .32); }
 /* Capture (C): one borderless field and a quiet line under it (the hint, or the agent's pickers, then the action).
    The tabs, pickers and effort read as text until pointed at; the accent marks only the action. */
-#capture { width: min(560px, 92vw); padding: 12px 16px 10px; border-radius: 16px; }
+#capture { width: min(560px, 92vw); padding: 12px 16px 10px; }
 .capture-tabs { height: auto; padding: 0; gap: 2px; border: 0; background: none; margin: 0 0 4px -8px; }
 .capture-tabs button { height: 26px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; color: var(--faint); }
 .capture-tabs button.on { background: var(--glass-2); color: var(--ink); }
@@ -457,7 +492,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4px); }
 #capture-submit-btn:is(:hover, :focus-visible) { outline: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
 #capture-submit-btn kbd { border: 0; padding: 0; color: color-mix(in srgb, var(--accent) 60%, transparent); }
 @media (max-width: 640px) { #capture-agent-panel { flex-basis: 100%; } } /* a phone: the pickers get the line, the action goes under them */
-#ask { width: min(320px, 92vw); padding: 18px 18px 12px; border-radius: 16px; }
+#ask { width: min(320px, 92vw); padding: 18px 18px 12px; }
 #ask-msg { margin: 0; font: 600 15px/1.35 var(--display); overflow-wrap: anywhere; }
 #ask-sub { margin: 4px 0 0; color: var(--faint); font-size: 13px; }
 .ask-foot { display: flex; justify-content: flex-end; gap: 4px; margin-top: 14px; }
@@ -482,8 +517,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4px); }
 .orch-needs .quota-alert {
   margin: 0;
   border-radius: 0;
-  border-top: 1.5px solid color-mix(in srgb, var(--warn) 45%, rgba(255, 255, 255, 0.2)) !important;
-  border-bottom: 1.5px solid color-mix(in srgb, var(--warn) 45%, rgba(255, 255, 255, 0.2)) !important;
+  border-top: 1.5px solid color-mix(in srgb, var(--warn) 45%, color-mix(in srgb, var(--ink) 20%, transparent)) !important;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--warn) 45%, color-mix(in srgb, var(--ink) 20%, transparent)) !important;
   padding: 10px 14px;
   box-shadow: none;
   background: color-mix(in srgb, var(--warn) 15%, #181920) !important;
@@ -529,7 +564,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4px); }
 }
 .quota-msg code {
   font: 12px var(--mono);
-  background: rgba(255, 255, 255, .08);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
   padding: 1px 5px;
   border-radius: 4px;
 }
@@ -581,7 +616,7 @@ body.app main, html[data-ui="minimal"] body.app main, body.app.cal-float main, h
 .frame { height: calc(100dvh - 124px); min-height: 460px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent); box-shadow: 0 24px 70px rgba(0, 0, 0, .45); animation: page .35s var(--ease); }
 body.app.dock-float .frame { height: calc(100dvh - 84px); }
 .frame iframe { width: 100%; height: 100%; border: 0; display: block; }
-.frame.phone { width: min(var(--w), 100%); margin: 0 auto; max-height: 940px; border-radius: 40px; border: 6px solid rgba(255, 255, 255, .07);
+.frame.phone { width: min(var(--w), 100%); margin: 0 auto; max-height: 940px; border-radius: 40px; border: 6px solid color-mix(in srgb, var(--ink) 7%, transparent);
   box-shadow: 0 0 0 1px var(--line), 0 40px 120px rgba(0, 0, 0, .6), 0 0 160px -30px color-mix(in srgb, var(--accent) 25%, transparent); }
 
 /* Full screen embedded service HUD mode */
@@ -622,7 +657,7 @@ body.svc-full .top:hover,
 body.svc-full .top:focus-within {
   opacity: 1;
 }
-.toast { position: fixed; bottom: 100px; left: 50%; translate: -50% 20px; padding: 10px 16px; border-radius: 12px; opacity: 0; transition: opacity var(--t2) var(--ease-in), translate var(--t2) var(--ease-in); pointer-events: none; z-index: 20; background: color-mix(in srgb, var(--surface) 85%, transparent); }
+.toast { position: fixed; bottom: 100px; left: 50%; translate: -50% 20px; padding: 10px 16px; border-radius: 12px; opacity: 0; transition: opacity var(--t2) var(--ease-in), translate var(--t2) var(--ease-in); pointer-events: none; z-index: 20; background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy); border-color: var(--hairline); box-shadow: var(--float-shadow); }
 .toast.on { opacity: 1; translate: -50% 0; pointer-events: auto; transition: opacity var(--t3) var(--ease), translate var(--t4) var(--ease); }
 .toast a { color: var(--accent); text-decoration: underline; font-weight: 500; }
 
@@ -661,14 +696,35 @@ body.svc-full .top:focus-within {
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-input:focus, textarea:focus, select:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent); }
+input:focus, textarea:focus, select:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 
 /* Themes: each sets only the base colours; glass, lines and text tints are mixed from them in :root.
    Colours from each theme's published palette. Any element can carry data-theme (the swatches in Settings do). */
 [data-theme="overlook"] {
-  --bg: #0a0b0d; --surface: #16171b; --surface-2: #28292e; --ink: #f3efe9;
-  --accent: #f4b88f; --accent-ink: #2b1a0f; --accent-2: #8fc7f4; --ok: #82d9a8; --bad: #ff8f80; --warn: #f2cf7a;
-  --p1: #f4b88f; --p2: #8fc7f4; --p3: #c9a3ff; --p4: #9be3b5; --p5: #f2cf7a; --p6: #ff8f80;
+  --bg: #0c0d1a; --surface: #1f2029; --surface-2: #2e2f3a;
+  --ink: #f5f5f7; --accent: #0a84ff; --accent-ink: #fff; --accent-2: #bf5af2;
+  --ok: #30d158; --bad: #ff453a; --warn: #ffd60a;
+  --p1: #0a84ff; --p2: #64d2ff; --p3: #bf5af2; --p4: #30d158; --p5: #ffd60a; --p6: #ff375f;
+  --wall: radial-gradient(62% 72% at 10% 6%, #43309f 0%, transparent 62%), radial-gradient(56% 62% at 90% 10%, #0a63c2 0%, transparent 64%),
+    radial-gradient(60% 66% at 82% 94%, #9a2a78 0%, transparent 62%), radial-gradient(56% 60% at 14% 96%, #0b6f73 0%, transparent 62%), radial-gradient(50% 50% at 50% 48%, #1c2a6e 0%, transparent 70%), #0c0d1a;
+}
+/* Light: only this theme has one (the others are dark palettes). data-look is "light" or "dark", resolved from the
+   setting and the system by index.html and applyLook. */
+html[data-look="light"][data-theme="overlook"], html[data-look="light"] [data-theme="overlook"] {
+  color-scheme: light;
+  --bg: #eef1f8; --surface: #ffffff; --surface-2: #e9ebf2;
+  --ink: #1d1d1f; --accent: #007aff; --accent-ink: #fff; --accent-2: #af52de;
+  --ok: #1f8a3b; --bad: #d92c20; --warn: #b25e00;
+  --p1: #007aff; --p2: #2aa3d8; --p3: #af52de; --p4: #28a745; --p5: #d9a400; --p6: #ff2d55;
+  --wall: radial-gradient(62% 72% at 10% 6%, #c3b4ff 0%, transparent 62%), radial-gradient(56% 62% at 90% 10%, #9fd4ff 0%, transparent 64%),
+    radial-gradient(60% 66% at 82% 94%, #ffc0de 0%, transparent 62%), radial-gradient(56% 60% at 14% 96%, #aeeedd 0%, transparent 62%), #eef1f8;
+  --sheet: color-mix(in srgb, #fff 56%, transparent);
+  --glass: color-mix(in srgb, #fff 52%, transparent); --glass-2: color-mix(in srgb, #fff 82%, transparent);
+  --material: color-mix(in srgb, #fff 62%, transparent);
+  --hairline: color-mix(in srgb, #fff 75%, transparent);
+  --float-shadow: 0 0 0 .5px rgba(20, 30, 70, .14), 0 16px 44px rgba(30, 40, 90, .18);
+  --win-shadow: 0 0 0 .5px rgb(20 30 70 / .16), 0 2px 6px rgb(30 40 90 / .08), 0 14px 36px rgb(30 40 90 / .14); --win-shadow-on: 0 0 0 .5px rgb(20 30 70 / .2), 0 4px 10px rgb(30 40 90 / .1), 0 28px 70px rgb(30 40 90 / .26);
+  --muted: color-mix(in srgb, var(--ink) 68%, transparent); --faint: color-mix(in srgb, var(--ink) 60%, transparent);
 }
 [data-theme="tokyo-night"] {
   --bg: #16161e; --surface: #1a1b26; --surface-2: #292e42; --ink: #c0caf5;
@@ -708,13 +764,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent) !importa
 }
 
 /* Minimal UI (data-ui="minimal"): matte canvas, floating bottom dock, inline calendar ribbon, unboxed workbench & framed art stage. */
-html[data-ui="minimal"] {
-  --r: 8px;
-  --line: color-mix(in srgb, var(--ink) 8%, transparent);
-  --glass: color-mix(in srgb, var(--surface) 55%, var(--bg));
-  --glass-2: color-mix(in srgb, var(--surface-2) 50%, var(--surface));
-}
-html[data-ui="minimal"] body::before,
+html[data-ui="minimal"] { --r: 18px; }
 html[data-ui="minimal"] body::after,
 html[data-ui="minimal"] .amb { display: none !important; }
 html[data-ui="minimal"] body.home { display: block; }
@@ -722,7 +772,7 @@ html[data-ui="minimal"] .top,
 html[data-ui="minimal"] .cal,
 html[data-ui="minimal"] main { max-width: 1120px; }
 html[data-ui="minimal"] body.cal-float main,
-html[data-ui="minimal"] .glass:not(.orch-pane) { background: var(--glass); border-color: var(--line); }
+html[data-ui="minimal"] .glass:not(.orch-pane, .dock, dialog, .toast) { background: var(--glass); border-color: var(--line); }
 html[data-ui="minimal"] .btn.peach:hover,
 html[data-ui="minimal"] .tile:hover,
 html[data-ui="minimal"] .nc:hover,
@@ -735,20 +785,8 @@ html[data-ui="minimal"] .clock span { font: 500 13px var(--body); color: var(--m
 html[data-ui="minimal"] #ui-btn { height: 30px; padding: 0 10px; font-size: 12px; }
 
 /* Floating bottom dock in Minimal mode */
-html[data-ui="minimal"] .dock {
-  gap: 4px; padding: 6px; border-radius: 16px;
-  background: color-mix(in srgb, var(--surface) 92%, var(--bg));
-  border-color: var(--line); box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
-}
-html[data-ui="minimal"] .dock a,
-html[data-ui="minimal"] .dock button { width: 42px; height: 42px; border-radius: 10px; }
-html[data-ui="minimal"] .dock a:hover,
-html[data-ui="minimal"] .dock button:hover { transform: translateY(-2px); }
-html[data-ui="minimal"] .dock a.on::after { bottom: -6px; width: 18px; height: 2px; box-shadow: none; }
-html[data-ui="minimal"] .dockwrap.float .dock-pill {
-  height: 36px; border-color: var(--line);
-  background: color-mix(in srgb, var(--surface) 92%, var(--bg));
-}
+html[data-ui="minimal"] .dock { background: var(--material); border-color: var(--hairline); }
+html[data-ui="minimal"] .dockwrap.float .dock-pill { height: 36px; border-color: var(--hairline); }
 
 /* Calendar ribbon: always inline under .top in Minimal mode, never covering the header */
 html[data-ui="minimal"] .cal,
@@ -764,7 +802,7 @@ html[data-ui="minimal"] .cal.float .cal-body {
   position: static; opacity: 1; visibility: visible; transform: none; filter: none; transition: none;
   background: transparent; border: 0; box-shadow: none; padding: 0;
 }
-html[data-ui="minimal"] .day { height: 30px; border-radius: 6px; padding: 0 8px; flex-direction: row; gap: 6px; font-size: 12px; }
+html[data-ui="minimal"] .day { height: 30px; border-radius: 999px; padding: 0 8px; flex-direction: row; gap: 6px; font-size: 12px; }
 html[data-ui="minimal"] .cal.month .day { height: auto; padding: 6px 2px; flex-direction: column; gap: 2px; }
 html[data-ui="minimal"] .day b { font: 600 12.5px var(--body); font-variant-numeric: tabular-nums; }
 html[data-ui="minimal"] .day.today {
@@ -894,7 +932,7 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 /* The command bar: layout · prompt (agent and folder inline) · options · Run, on one quiet line. */
 .orch-deck {
   padding: 6px; flex: none; border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, .1);
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
   background: color-mix(in srgb, var(--surface) 90%, #08090c);
   box-shadow: 0 8px 28px rgba(0, 0, 0, .35);
 }
@@ -905,13 +943,13 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
   flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px;
   background: none; color: var(--faint); transition: color .15s, background .15s;
 }
-.bar-icon:hover { color: var(--ink); background: rgba(255, 255, 255, .06); }
-.bar-icon.on { color: var(--ink); background: rgba(255, 255, 255, .08); }
+.bar-icon:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.bar-icon.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .orch-cluster-prompt {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px 0 12px;
   border-radius: 8px; background: rgba(0, 0, 0, .22); border: 1px solid transparent; transition: border-color .15s;
 }
-.orch-cluster-prompt:focus-within { border-color: rgba(255, 255, 255, .14); }
+.orch-cluster-prompt:focus-within { border-color: color-mix(in srgb, var(--ink) 14%, transparent); }
 #run-prompt {
   flex: 1; min-width: 80px; height: 20px; min-height: 0; padding: 0; border: 0; background: none; resize: none; overflow: hidden;
   font: 13px/20px var(--body); color: var(--ink); outline: none; white-space: nowrap;
@@ -927,7 +965,7 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
   height: 26px; max-width: 170px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px;
   border: 0; border-radius: 6px; background: none; font: 500 12px var(--body); color: var(--muted);
 }
-.orch-ctx-group > select.pick:hover, .orch-ctx-group .orch-cwd-btn:hover { color: var(--ink); background: rgba(255, 255, 255, .06); }
+.orch-ctx-group > select.pick:hover, .orch-ctx-group .orch-cwd-btn:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .orch-ctx-group .orch-cwd-btn svg { flex: none; color: var(--faint); }
 .orch-ctx-group .orch-cwd-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .orch-bar #run-submit { flex: none; height: 32px; padding: 0 14px; border-radius: 8px; gap: 6px; }
@@ -944,31 +982,31 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
   position: fixed; z-index: 999;
   width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 80px);
   border-radius: 14px; padding: 6px; display: flex; flex-direction: column;
-  background: color-mix(in srgb, var(--surface) 96%, #000); border: 1px solid rgba(255, 255, 255, .1);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, .55); font: 500 13px var(--body); animation: cv-pop var(--t2) var(--ease);
+  background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy); border: 1px solid var(--hairline);
+  box-shadow: var(--float-shadow); font: 500 13px var(--body); animation: cv-pop var(--t2) var(--ease);
 }
 .cwd-q {
   height: 40px; padding: 0 10px; border: 0; background: none; outline: none; font: 14px var(--body); color: var(--ink);
-  border-bottom: 1px solid rgba(255, 255, 255, .07); margin-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); margin-bottom: 4px;
 }
 .cwd-q::placeholder { color: var(--faint); }
-.cwd-q:focus { border-color: rgba(255, 255, 255, .07) !important; } /* beats the global `input:focus` accent (!important there) */
+.cwd-q:focus { border-color: color-mix(in srgb, var(--ink) 7%, transparent) !important; } /* beats the global `input:focus` accent (!important there) */
 .cwd-q:focus-visible { outline: none; } /* the whole line is the field: no ring around the bare input */
-.cwd-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .16) transparent; }
+.cwd-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 16%, transparent) transparent; }
 .cwd-row { display: flex; align-items: center; border-radius: 8px; }
-.cwd-row:hover { background: rgba(255, 255, 255, .05); }
-.cwd-row.on { background: rgba(255, 255, 255, .09); }
+.cwd-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.cwd-row.on { background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .cwd-open { flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px; text-align: left; font: 500 13px var(--body); color: var(--ink); }
 .cwd-open svg { flex: none; color: var(--faint); }
 .cwd-open b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .cwd-open small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--faint); }
 .cwd-in { flex: none; width: 28px; height: 28px; margin-right: 3px; display: grid; place-items: center; border-radius: 7px; color: var(--faint); opacity: 0; }
 .cwd-row:hover .cwd-in, .cwd-row.on .cwd-in, .cwd-in:focus-visible { opacity: 1; }
-.cwd-in:hover { color: var(--ink); background: rgba(255, 255, 255, .08); }
+.cwd-in:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .cwd-empty { padding: 14px 10px; font-size: 12.5px; color: var(--faint); }
-.cwd-foot { display: flex; align-items: center; gap: 4px; height: 30px; margin-top: 4px; padding: 0 6px; border-top: 1px solid rgba(255, 255, 255, .07); font-size: 11.5px; color: var(--faint); }
+.cwd-foot { display: flex; align-items: center; gap: 4px; height: 30px; margin-top: 4px; padding: 0 6px; border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); font-size: 11.5px; color: var(--faint); }
 .cwd-up { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--faint); }
-.cwd-up:hover { color: var(--ink); background: rgba(255, 255, 255, .08); }
+.cwd-up:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .cwd-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cwd-keys { margin-left: auto; flex: none; word-spacing: 2px; }
 @media (pointer: coarse) { .cwd-in { opacity: 1; } .cwd-open { height: 42px; } .cwd-keys { display: none; } }
@@ -1024,7 +1062,7 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 .orch-resizer.rows i { width: 42px; height: 4px; }
 /* the split divider: an invisible grip until hovered, then a faint line (no accent bar) */
 .orch-resizer i { background: transparent; transition: background .15s; }
-.orch-resizer:hover i, .orch-resizer.dragging i { background: rgba(255, 255, 255, .22); }
+.orch-resizer:hover i, .orch-resizer.dragging i { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 
 .orch-plane.grid > .orch-pane:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; } /* 3 or 5 cards: no empty quadrant (of-type: the wires' svg is a sibling) */
 /* focusPane: a short ring so the eye finds the card it jumped to */
@@ -1060,11 +1098,11 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 @property --bg-eff-alpha { syntax: "*"; inherits: false; }
 .orch-canvas.free {
   --bg-step: 22px;
-  --bg-dot-alpha: 18%;
+  --bg-dot-alpha: 11%;
   --bg-dot-r: 1px;
   --bg-lod: 1;
   --bg-eff-alpha: calc(var(--bg-dot-alpha) * var(--bg-lod, 1));
-  border: 1px solid rgba(255, 255, 255, .15);
+  border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
   background-color: color-mix(in srgb, var(--bg) 72%, transparent);
   background-image: radial-gradient(color-mix(in srgb, var(--ink) var(--bg-eff-alpha), transparent) var(--bg-dot-r), transparent var(--bg-dot-r));
   background-position: 0 0;
@@ -1074,7 +1112,7 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 }
 .orch-canvas.free[data-bg="dots"] {
   --bg-step: 22px;
-  --bg-dot-alpha: 18%;
+  --bg-dot-alpha: 11%;
   --bg-dot-r: 1px;
 }
 .orch-canvas.free[data-bg="sparse"] {
@@ -1098,7 +1136,7 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 .orch-canvas.free[data-bg="ambient"] {
   background-color: color-mix(in srgb, var(--bg) 38%, transparent);
   background-image: none;
-  border-color: rgba(255, 255, 255, .1);
+  border-color: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   background-color: color-mix(in srgb, var(--surface) 35%, var(--bg));
@@ -1170,10 +1208,10 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-pane[data-kind="sticky"] {
   --note: var(--accent); --fs-k: 1; --font-k: 1; --note-font: var(--body); --note-lh: 1.55; --note-gap: .6em;
   --fs: clamp(12px, calc(var(--fs-k) * var(--font-k) * (8px + 2cqi)), 44px);
-  --win-bg: color-mix(in srgb, var(--note) 8%, color-mix(in srgb, var(--surface) 86%, #000));
-  --frame: color-mix(in srgb, var(--note) 14%, rgba(255, 255, 255, .05));
-  border-color: var(--frame); border-radius: 12px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), 0 10px 28px rgba(0, 0, 0, .34);
+  --win-bg: color-mix(in srgb, var(--note) 9%, color-mix(in srgb, var(--surface) 88%, var(--bg)));
+  --frame: color-mix(in srgb, var(--note) 14%, color-mix(in srgb, var(--ink) 5%, transparent));
+  border-color: var(--frame); border-radius: 16px;
+  box-shadow: var(--win-shadow);
   transition: border-color .18s var(--ease), outline-color .18s var(--ease), box-shadow .18s var(--ease), background-color .18s var(--ease);
 }
 .orch-pane[data-kind="sticky"].active { --frame: color-mix(in srgb, var(--note) 40%, transparent); border-color: color-mix(in srgb, var(--note) 40%, transparent); }
@@ -1193,7 +1231,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-pane[data-lh="tight"] { --note-lh: 1.35; --note-gap: .3em; }
 .orch-pane[data-lh="loose"] { --note-lh: 1.85; --note-gap: 1em; }
 /* the bar: no window chrome, just the title (left, in the note's type) and, on hover, the note's tools */
-.orch-pane[data-kind="sticky"] > .orch-head { height: max(34px, calc(var(--fs) * 2.6)); padding: 0 6px 0 calc(var(--fs) * 1.15); background: transparent; border-bottom: 0; border-radius: 12px 12px 0 0; }
+.orch-pane[data-kind="sticky"] > .orch-head { height: max(34px, calc(var(--fs) * 2.6)); padding: 0 6px 0 calc(var(--fs) * 1.15); background: transparent; border-bottom: 0; border-radius: 16px 16px 0 0; }
 .orch-pane[data-kind="sticky"].collapsed > .orch-head { height: 100%; }
 .orch-pane[data-kind="sticky"] .win-ctl > :not(.win-close) { display: none; }
 .orch-pane[data-kind="sticky"] .win-title { font: 600 calc(var(--fs) * 1.06)/1.25 var(--note-font); color: color-mix(in srgb, var(--note) 25%, var(--ink)); letter-spacing: -.005em; }
@@ -1247,7 +1285,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-sticky-ed li.task-list-item:has(> .task-list-item-checkbox:checked) > :is(ul, ol) { color: color-mix(in srgb, var(--ink) 86%, transparent); }
 .orch-sticky-ed:not(:focus) a { cursor: pointer; }
 .orch-sticky-ed a { color: color-mix(in srgb, var(--note) 75%, var(--ink)); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--note) 40%, transparent); text-underline-offset: .18em; cursor: text; }
-.orch-sticky-ed code { font: calc(.88em / var(--font-k)) var(--mono); padding: .08em .35em; border-radius: .3em; background: color-mix(in srgb, var(--note) 10%, rgba(255, 255, 255, .05)); }
+.orch-sticky-ed code { font: calc(.88em / var(--font-k)) var(--mono); padding: .08em .35em; border-radius: .3em; background: color-mix(in srgb, var(--note) 10%, color-mix(in srgb, var(--ink) 5%, transparent)); }
 .orch-sticky-ed pre { padding: .7em .85em; border-radius: .5em; background: rgba(0, 0, 0, .28); overflow-x: auto; white-space: pre; font: calc(.85em / var(--font-k))/1.5 var(--mono); }
 .orch-sticky-ed pre code { background: none; padding: 0; font-size: 1em; }
 .orch-sticky-ed blockquote { padding: .1em 0 .1em .85em; border-left: 2px solid color-mix(in srgb, var(--note) 55%, transparent); color: var(--muted); }
@@ -1258,21 +1296,21 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 /* The format bar: under the text while you write in it (the text keeps its room at the foot, so leaving doesn't move it) */
 .note-fmt {
   position: absolute; left: 50%; bottom: 8px; z-index: 2; display: flex; align-items: center; gap: 1px; padding: 3px; max-width: calc(100% - 14px);
-  border-radius: 10px; border: 1px solid color-mix(in srgb, var(--note) 22%, rgba(255, 255, 255, .07));
+  border-radius: 10px; border: 1px solid color-mix(in srgb, var(--note) 22%, color-mix(in srgb, var(--ink) 7%, transparent));
   background: color-mix(in srgb, var(--note) 9%, color-mix(in srgb, var(--surface) 94%, #000));
   box-shadow: 0 8px 22px rgba(0, 0, 0, .42); font: 500 12px var(--body); white-space: nowrap;
   opacity: 0; pointer-events: none; transform: translate(-50%, 8px); transition: opacity var(--t3) var(--ease), transform var(--t4) var(--ease);
 }
 .orch-sticky-wrap:focus-within .note-fmt { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
 .note-fmt > button { flex: none; height: 26px; min-width: 26px; padding: 0 5px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 3px; color: var(--muted); transition: background-color .12s var(--ease), color .12s var(--ease); }
-.note-fmt > button:hover { background: rgba(255, 255, 255, .07); color: var(--ink); }
+.note-fmt > button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .note-fmt > button:focus-visible { outline: 2px solid color-mix(in srgb, var(--note) 70%, transparent); outline-offset: -2px; border-radius: 7px; }
 .note-fmt > button.on { background: color-mix(in srgb, var(--note) 24%, transparent); color: var(--ink); }
 .note-fmt > button b, .note-fmt > button em, .note-fmt > button s { font: 600 13.5px var(--display); }
 .note-fmt > button em { font-family: "Newsreader", Georgia, serif; font-size: 15px; font-weight: 500; }
 .note-fmt .note-fmt-blk { width: 40px; padding: 0 4px 0 6px; color: var(--ink); }
 .note-fmt .note-fmt-blk b { font: 600 12px var(--display); }
-.note-fmt > i { flex: none; width: 1px; height: 16px; margin: 0 3px; background: rgba(255, 255, 255, .1); }
+.note-fmt > i { flex: none; width: 1px; height: 16px; margin: 0 3px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .note-fmt .note-url { display: none; width: 230px; max-width: 100%; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: rgba(0, 0, 0, .25); color: var(--ink); font: 400 12.5px var(--body); outline: none; }
 .note-fmt .note-url:focus { box-shadow: none; border: 0 !important; caret-color: var(--note); }
 .note-fmt.url > :not(.note-url) { display: none; }
@@ -1288,7 +1326,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-sticky-wrap.raw .orch-sticky-src { display: block; }
 .orch-sticky-wrap.raw :is(.orch-sticky-ed, .note-fmt) { visibility: hidden; }
 .nd-raw { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px; margin-top: -2px; border-radius: 8px; color: var(--muted); font: 500 12px var(--body); }
-.nd-raw:hover { background: rgba(255, 255, 255, .06); color: var(--ink); }
+.nd-raw:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 /* the paragraph menu shows each style as it looks */
 .ctx-menu.note-blocks { min-width: 170px; }
 .note-blocks .ctx-ic { display: none; }
@@ -1300,11 +1338,11 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .nd-sec h5 { margin: 0 0 6px 2px; font: 500 11px var(--body); color: var(--faint); letter-spacing: .02em; text-transform: none; }
 .nd-row { display: flex; gap: 4px; }
 .nd-opt {
-  flex: 1 1 0; min-width: 0; height: 30px; border-radius: 8px; border: 1px solid transparent; background: rgba(255, 255, 255, .04);
+  flex: 1 1 0; min-width: 0; height: 30px; border-radius: 8px; border: 1px solid transparent; background: color-mix(in srgb, var(--ink) 4%, transparent);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--muted); font: 500 12px var(--body);
   transition: background-color .12s var(--ease), border-color .12s var(--ease), color .12s var(--ease);
 }
-.nd-opt:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
+.nd-opt:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
 .nd-opt.on { border-color: color-mix(in srgb, var(--note) 60%, transparent); background: color-mix(in srgb, var(--note) 14%, transparent); color: var(--ink); }
 .nd-opt:focus-visible { outline: 2px solid color-mix(in srgb, var(--note) 70%, transparent); outline-offset: 1px; }
 .nd-opt b { font-weight: 500; line-height: 1; }
@@ -1318,9 +1356,9 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
    ☰ top left (pages, search, layout), the tools top centre, the view bottom right; everything else is a right-click. */
 .cv-island {
   position: absolute; z-index: 15;
-  background: color-mix(in srgb, var(--surface) 94%, #000);
-  border: 1px solid rgba(255, 255, 255, .09); border-radius: 14px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy);
+  border: 1px solid var(--hairline); border-radius: 18px;
+  box-shadow: var(--float-shadow);
 }
 /* top left: the ☰ menu (pages are in the dock, as on every page) */
 .cv-tl { top: 10px; left: 10px; height: 40px; padding: 3px; display: flex; border-radius: 999px; }
@@ -1329,16 +1367,16 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   color: var(--muted); font: 500 13px var(--body); transition: color .15s, background .15s;
 }
 .cv-tl-btn:first-child { flex: none; width: 32px; }
-.cv-tl-btn:hover { color: var(--ink); background: rgba(255, 255, 255, .08); }
+.cv-tl-btn:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 /* the canvas's name: its menu switches, makes and renames canvases */
 .cv-name { padding: 0 12px 0 8px; max-width: 220px; }
 .cv-name[hidden] { display: none; }
 .cv-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-rename { width: 160px; height: 32px; padding: 0 10px; border: 0; border-radius: 999px; outline: 1px solid var(--accent);
-  background: rgba(255, 255, 255, .06); color: var(--ink); font: 500 13px var(--body); }
+  background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); font: 500 13px var(--body); }
 .orch-hud {
   top: 10px; left: 50%; translate: -50% 0; max-width: calc(100% - 340px);
-  display: inline-flex; align-items: center; gap: 2px; padding: 4px;
+  display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 999px;
 }
 /* bottom right: agent usage, then the view */
 .cv-br-row { position: absolute; z-index: 16; bottom: 12px; right: 12px; max-width: calc(100% - 24px); display: flex; align-items: flex-end; gap: 8px; }
@@ -1350,7 +1388,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .cv-usage:hover, .cv-usage[aria-expanded="true"] { background: color-mix(in srgb, var(--surface) 80%, #333); }
 .u-ring { flex: none; rotate: -90deg; }
 .u-ring circle { fill: none; stroke-width: 3.5; }
-.u-track { stroke: rgba(255, 255, 255, .1); }
+.u-track { stroke: color-mix(in srgb, var(--ink) 10%, transparent); }
 .u-fill { stroke: var(--accent-2); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--p, 0));
   transition: stroke-dashoffset .2s var(--ease), stroke .2s var(--ease); }
 .u-ring.hot .u-fill { stroke: var(--bad); }
@@ -1376,7 +1414,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .u-row { display: grid; grid-template-columns: 54px 1fr 34px; align-items: center; column-gap: 8px; margin-top: 9px; font-size: 12px; }
 .u-row[hidden] { display: none; }
 .u-lbl { color: var(--muted); }
-.u-bar { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.u-bar { height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow: hidden; }
 .u-bar i { display: block; height: 100%; width: 100%; border-radius: inherit; background: var(--accent-2); transform-origin: left;
   transform: scaleX(calc(var(--p, 0) / 100)); transition: transform .2s var(--ease), background .2s var(--ease); }
 .u-bar.hot i { background: var(--bad); }
@@ -1384,19 +1422,19 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .u-reset { grid-column: 2 / -1; margin-top: 2px; font-size: 11px; color: var(--muted); }
 .u-agent.stale .u-ring, .u-agent.stale .u-row { opacity: .6; }
 .hud-btn {
-  flex: none; min-width: 32px; height: 32px; padding: 0 6px; display: grid; place-items: center; border: 0; border-radius: 9px;
+  flex: none; min-width: 32px; height: 32px; padding: 0 6px; display: grid; place-items: center; border: 0; border-radius: 999px;
   background: none; color: var(--muted); font: 500 14px/1 var(--body);
   transition: color .15s, background .15s, transform .16s var(--ease); transform-origin: center top; /* swells like the dock */
 }
 .cv-br .hud-btn { transform-origin: center bottom; }
 /* the ☰ / Home pill: only the icon and the label swell (magnify inside), so nothing leaves its outline */
 .cv-tl-btn > * { transition: transform .16s var(--ease); }
-.hud-btn:hover { color: var(--ink); background: rgba(255, 255, 255, .07); }
+.hud-btn:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .hud-btn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .hud-btn.danger:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .hud-zoom { min-width: 48px; font: 500 12px/1 var(--body); color: var(--ink); }
 .hud-sel { padding: 0 6px; font: 500 11.5px var(--body); color: var(--accent); white-space: nowrap; }
-.orch-hud .orch-hud-sep { flex: none; width: 1px; height: 18px; background: rgba(255, 255, 255, .1); margin: 0 4px; }
+.orch-hud .orch-hud-sep { flex: none; width: 1px; height: 18px; background: color-mix(in srgb, var(--ink) 10%, transparent); margin: 0 4px; }
 @media (max-width: 760px) { .orch-hud:not(.cv-br) { top: 58px; left: 10px; right: 10px; translate: none; max-width: none; overflow-x: auto; scrollbar-width: none; } }
 .orch-marquee, .draw-box {
   position: absolute; pointer-events: none; z-index: 20;
@@ -1815,18 +1853,19 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .search-btn:hover { color: var(--ink); }
 
 /* Command bar: one field for every note, page and action (after Apple Spotlight and the Combobox on 21st.dev). */
-#cmdk { padding: 0; margin: 12vh auto auto; width: min(640px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 16px;
-  background: var(--surface); color: var(--ink); box-shadow: 0 30px 90px rgba(0, 0, 0, .55); overflow: hidden; }
+#cmdk { padding: 0; margin: 12vh auto auto; width: min(640px, calc(100vw - 32px)); border: 1px solid var(--hairline); border-radius: 22px;
+  color: var(--ink); overflow: hidden; }
 #cmdk[open] { animation: ck-in var(--t2) var(--ease); }
-#cmdk::backdrop { background: rgba(0, 0, 0, .5); }
+#cmdk::backdrop { background: rgba(0, 0, 0, .2); }
 @keyframes ck-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
 .ck-field { display: flex; align-items: center; gap: 12px; padding: 0 18px; border-bottom: 1px solid var(--line); color: var(--faint); }
 .ck-field input { flex: 1; min-width: 0; height: 56px; background: none; border: 0; color: var(--ink); font: 500 16px var(--body); outline: none; }
 .ck-field input:focus { box-shadow: none; }
 .ck-field input::placeholder { color: var(--faint); }
 .ck-list { max-height: min(440px, 58vh); overflow-y: auto; padding: 6px; }
-.ck-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; text-align: left; color: var(--faint); transition: background .12s, color .12s; }
-.ck-row.on { background: var(--surface-2); color: var(--accent); }
+.ck-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 12px; text-align: left; color: var(--faint); }
+.ck-row.on, .ck-row.on :is(.ck-t, .ck-s) { background: var(--accent); color: var(--accent-ink); } /* the selected row, as in Spotlight */
+.ck-row.on .ck-s { opacity: .8; }
 .ck-row svg { flex: none; }
 .ck-t { flex: none; max-width: 60%; color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ck-s { min-width: 0; font-size: 12.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1845,34 +1884,34 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
    (minimize · maximize · close) show on hover. Inner parts are transparent, so the card's own background (a terminal's
    theme color) is the window. */
 .orch-pane {
-  --win-bg: color-mix(in srgb, var(--surface) 88%, #000);
+  --win-bg: color-mix(in srgb, var(--surface) 92%, var(--bg));
   --win-head: var(--win-bg);
-  --win-line: rgba(255, 255, 255, .06);
+  --win-line: color-mix(in srgb, var(--ink) 6%, transparent);
   position: relative; display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden;
-  background: var(--win-bg); border-radius: 10px;
-  border: var(--bw, 1px) solid rgba(255, 255, 255, .13);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 16px 44px rgba(0, 0, 0, .5);
+  background: var(--win-bg); border-radius: 14px;
+  border: var(--bw, 1px) solid color-mix(in srgb, var(--ink) 13%, transparent);
+  box-shadow: var(--win-shadow);
   container-type: inline-size; container-name: pane;
-  transition: border-color .15s, outline-color .15s, box-shadow .15s;
+  transition: border-color .2s, outline-color .2s, box-shadow var(--t3) var(--ease);
 }
 /* On the free canvas the frame is an outline: its width follows the zoom (--bw) and, unlike a border, takes no room, so a
    zoom doesn't change what's inside (a browser card resized its page on every zoom step, and the page flickered). The
    colour rules below set --frame along with border-color (the split keeps the border). Low specificity: the flash and
    "wrote" rings (outlines too) win over it. */
-:where(.orch-plane.free) .orch-pane:where(:not([data-kind="terminal"])) { border-width: 0; outline: var(--bw, 1px) solid var(--frame, rgba(255, 255, 255, .13)); outline-offset: calc(-1 * var(--bw, 1px)); }
-.orch-pane.active { --frame: color-mix(in srgb, var(--accent) 60%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 22px 60px rgba(0, 0, 0, .62); }
+:where(.orch-plane.free) .orch-pane:where(:not([data-kind="terminal"])) { border-width: 0; outline: var(--bw, 1px) solid var(--frame, color-mix(in srgb, var(--ink) 13%, transparent)); outline-offset: calc(-1 * var(--bw, 1px)); }
+.orch-pane.active { --frame: color-mix(in srgb, var(--accent) 60%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: var(--win-shadow-on); }
 .orch-plane.free .orch-pane { overflow: visible; }
 .orch-plane.free .orch-pane.active { z-index: 6; }
-.orch-plane.free .orch-pane.selected { --frame: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent), 0 22px 60px rgba(0, 0, 0, .62); }
+.orch-plane.free .orch-pane.selected { --frame: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent), var(--win-shadow-on); }
 /* minimize: the window folds to its title bar (free canvas) */
 .orch-plane.free .orch-pane.collapsed { height: 34px !important; min-height: 0; }
 .orch-pane.collapsed > :not(.orch-head):not(.orch-port) { display: none !important; }
-.orch-pane.collapsed > .orch-head { border-bottom: 0; border-radius: 9px; }
+.orch-pane.collapsed > .orch-head { border-bottom: 0; border-radius: 13px; }
 
 .orch-head {
   flex: none; position: relative; display: flex; align-items: center; gap: 8px;
   height: 34px; padding: 0 5px 0 12px; overflow: hidden; user-select: none;
-  background: var(--win-head); border-bottom: 1px solid var(--win-line); border-radius: 9px 9px 0 0;
+  background: var(--win-head); border-bottom: 1px solid var(--win-line); border-radius: 13px 13px 0 0;
 }
 .orch-plane.free .orch-head { cursor: grab; }
 .orch-plane.free .orch-head:active { cursor: grabbing; }
@@ -1893,7 +1932,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   height: 22px; min-width: 22px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent;
   color: var(--muted); font: 500 11px var(--body); display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-shadow: none;
 }
-.orch-acts .btn:hover, .orch-acts a.btn:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
+.orch-acts .btn:hover, .orch-acts a.btn:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
 .orch-acts .pill { height: 18px; padding: 0 6px; font-size: 10px; }
 .orch-acts small { font: 400 10.5px var(--body); color: var(--faint); margin-right: 4px; white-space: nowrap; }
 @container pane (max-width: 520px) { .orch-acts .orch-btn-lbl, .orch-acts .orch-status-txt { display: none; } }
@@ -1901,7 +1940,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 
 .orch-feed {
   flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 14px;
-  background: transparent; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .16) transparent;
+  background: transparent; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 16%, transparent) transparent;
 }
 /* a transcript, not chat bubbles: your messages carry a left rule, the agent's read as plain text, tools are dim one-liners */
 .orch-feed .chat-msg { padding: 0; border: 0; border-radius: 0; background: none; }
@@ -1959,7 +1998,7 @@ body.canvas-full .orch-work { gap: 0; }
 /* background swatches (the Background menu) */
 .bg-sw {
   width: 14px; height: 14px; border-radius: 4px; flex: none;
-  border: 1px solid rgba(255, 255, 255, .18); background-color: var(--bg);
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); background-color: var(--bg);
 }
 .bg-sw[data-sw="dots"] {
   background-image: radial-gradient(color-mix(in srgb, var(--ink) 45%, transparent) 1px, transparent 1px);
@@ -1991,13 +2030,13 @@ body.canvas-full .orch-work { gap: 0; }
    step and the shell redrew its prompt each time. The ring and the shadow are box-shadows: they never take room. */
 .orch-pane[data-kind="terminal"] {
   --ring: transparent; /* Ghostty has no outline; only the card with the keyboard gets a faint one */
-  min-width: 320px; min-height: 160px; border: 0; border-radius: 12px; background: transparent;
+  min-width: 320px; min-height: 160px; border: 0; border-radius: 14px; background: transparent;
   backdrop-filter: blur(20px) saturate(1.17);
-  box-shadow: 0 0 0 calc(2 * var(--bw, 1px)) var(--ring), 0 0 20px rgba(0, 0, 0, .6);
+  box-shadow: 0 0 0 calc(2 * var(--bw, 1px)) var(--ring), var(--win-shadow);
 }
-.orch-pane[data-kind="terminal"].typing { --ring: rgba(255, 255, 255, .12); } /* has the keyboard */
+.orch-pane[data-kind="terminal"].typing { --ring: color-mix(in srgb, var(--ink) 12%, transparent); } /* has the keyboard */
 .orch-plane.free .orch-pane[data-kind="terminal"].selected { --ring: var(--accent); }
-.orch-pane[data-kind="terminal"] > .orch-head { border-radius: 12px 12px 0 0; background: color-mix(in srgb, var(--win-bg) 95%, transparent); }
+.orch-pane[data-kind="terminal"] > .orch-head { border-radius: 14px 14px 0 0; background: color-mix(in srgb, var(--win-bg) 95%, transparent); }
 /* Terminal and browser cards have no title bar: the strip on top is the card's own surface, and its name, chips and
    buttons show while the pointer is over the card (or the keyboard is in the strip). A card that waits for you keeps
    its name in view, a folded one its name and git, a rename its field. */
@@ -2047,13 +2086,13 @@ body.canvas-full .orch-work { gap: 0; }
 .orch-pane[data-kind="terminal"] > :is(.orch-feed, .orch-talk) { background: color-mix(in srgb, var(--win-bg) 95%, transparent); }
 .orch-pane[data-kind="terminal"] > .orch-feed { flex: 1; min-height: 0; max-height: none; padding: 0; gap: 0; display: flex; overflow: clip; border-radius: 0 0 12px 12px; }
 .orch-pane[data-kind="terminal"]:has(> .orch-talk:not([style*="none"])) > .orch-feed { border-radius: 0; }
-.orch-pane[data-kind="terminal"] > .orch-talk { border-radius: 0 0 12px 12px; border-top-color: rgba(255, 255, 255, .06); }
+.orch-pane[data-kind="terminal"] > .orch-talk { border-radius: 0 0 12px 12px; border-top-color: color-mix(in srgb, var(--ink) 6%, transparent); }
 /* clip, not hidden: a hidden overflow can still be scrolled by the browser (focusing the terminal's input) */
 .orch-term-view { flex: 1; min-width: 0; min-height: 0; overflow: clip; cursor: text; }
 /* The padding sits on xterm's own element: its FitAddon subtracts that padding from the box it measures, so every
    row and column it counts is on screen (padding on the outer box made it count cells that were then cut off). */
 .orch-term-view .xterm { height: 100%; padding: 4px 12px 10px; } /* the bar above is the rest of its top margin */
-.orch-term-view .xterm-viewport { background: transparent !important; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
+.orch-term-view .xterm-viewport { background: transparent !important; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 18%, transparent) transparent; }
 
 /* ---------- Canvas page: the canvas is the whole screen; the header, the week strip and the dock step aside ---------- */
 body.canvas-page { padding: 0; }
@@ -2109,7 +2148,7 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
 .draw-box { border-width: 1px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .ns-sheet {
   position: fixed; z-index: 990; width: min(340px, calc(100vw - 16px)); padding: 12px; display: flex; flex-direction: column; gap: 10px;
-  background: color-mix(in srgb, var(--surface) 96%, #000); border: 1px solid rgba(255, 255, 255, .1); border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 96%, #000); border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); border-radius: 14px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, .55); font: 500 13px var(--body); animation: ns-in var(--t2) var(--ease);
   transition: opacity var(--t2) var(--ease-in), transform var(--t2) var(--ease-in);
 }
@@ -2122,19 +2161,19 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
   border-radius: 10px; color: var(--muted); font-size: 12px; border: 1px solid transparent; transition: color .15s, background .15s, border-color .15s;
 }
 .ns-quick button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ns-quick button:hover { color: var(--ink); background: rgba(255, 255, 255, .06); }
+.ns-quick button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .ns-quick button[aria-checked="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .ns-field { display: flex; flex-direction: column; gap: 4px; }
 .ns-field > span { padding: 0 2px; font-size: 11.5px; color: var(--faint); }
 .ns-name, .ns-cwd {
-  height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .09); background: rgba(255, 255, 255, .04);
+  height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); background: color-mix(in srgb, var(--ink) 4%, transparent);
   font: 13px var(--body); color: var(--ink); outline: none;
 }
 .ns-name::placeholder { color: var(--faint); }
 .ns-cwd { display: flex; align-items: center; gap: 8px; text-align: left; font-family: var(--mono); font-size: 12px; }
 .ns-cwd svg { flex: none; color: var(--faint); }
 .ns-cwd span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ns-cwd:hover { background: rgba(255, 255, 255, .07); }
+.ns-cwd:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .ns-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
 .ns-foot .btn { height: 30px; padding: 0 12px; }
 .orch-empty small { display: block; margin-top: 6px; font-size: 12px; color: var(--faint); }
@@ -2144,28 +2183,31 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
 /* ---------- The right-click menu (also what the floating buttons open) ---------- */
 .ctx-menu {
   position: fixed; z-index: 1000; min-width: 220px; max-width: 320px; padding: 5px; display: flex; flex-direction: column;
-  background: color-mix(in srgb, var(--surface) 96%, #000); border: 1px solid rgba(255, 255, 255, .1); border-radius: 12px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, .55); font: 500 13px var(--body); animation: ctx-in var(--t2) var(--ease);
+  background: color-mix(in srgb, var(--surface) 78%, transparent); border: 1px solid var(--hairline); border-radius: 14px;
+  box-shadow: var(--float-shadow); font: 400 13px var(--body); animation: ctx-in var(--t2) var(--ease);
   max-height: calc(100vh - 16px); overflow-y: auto; scrollbar-width: thin; /* a long menu on a short window scrolls */
 }
+/* the blur sits on ::before: on the menu itself it would become the containing block of the fixed submenus */
+.ctx-menu::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy); pointer-events: none; }
 /* opacity only: a transform would make the menu the containing block of its fixed submenus */
 @keyframes ctx-in { from { opacity: 0; } }
 .ctx-menu.out { pointer-events: none; opacity: 0; transition: opacity var(--t1) var(--ease-in); } /* ctxClose fades it */
 .ctx-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 7px;
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 0 10px; border-radius: 9px;
   color: var(--ink); text-align: left; white-space: nowrap;
 }
-.ctx-item:hover:not(:disabled), .ctx-item:focus-visible, .ctx-row.open > .ctx-item { background: rgba(255, 255, 255, .08); outline: none; }
+.ctx-item:hover:not(:disabled), .ctx-item:focus-visible, .ctx-row.open > .ctx-item { background: var(--accent); color: var(--accent-ink); outline: none; }
+:is(.ctx-item:hover:not(:disabled), .ctx-item:focus-visible, .ctx-row.open > .ctx-item) :is(.ctx-ic, .ctx-on, .ctx-more, kbd) { color: inherit; }
 .ctx-item:disabled { color: var(--faint); opacity: .5; cursor: default; }
 .ctx-item.danger { color: var(--bad); }
-.ctx-item.danger:hover { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.ctx-item.danger:hover { background: var(--bad); color: #fff; }
 .ctx-ic { flex: none; width: 16px; display: grid; place-items: center; color: var(--muted); }
 .ctx-item.danger .ctx-ic { color: inherit; }
 .ctx-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ctx-item kbd { border: 0; padding: 0; font: 500 10.5px var(--mono); color: var(--faint); }
+.ctx-item kbd { background: none; padding: 0; font: 400 12px var(--body); color: var(--faint); }
 .ctx-on { display: grid; color: var(--accent); }
 .ctx-more { display: grid; margin-right: -4px; color: var(--faint); }
-.ctx-sep { flex: none; height: 1px; margin: 5px 8px; background: rgba(255, 255, 255, .08); }
+.ctx-sep { flex: none; height: 1px; margin: 5px 8px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .ctx-row { position: relative; }
 /* placed by ctxBuild (fixed, beside its row, inside the window), overlapping the parent by 2px: no gap closes it */
 .ctx-menu.ctx-sub { position: fixed; display: none; max-height: min(420px, 70vh); animation-duration: var(--t1); }
@@ -2203,7 +2245,7 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
 .cv-map .mb:hover { filter: brightness(1.18); }
 .cv-map .map-dim { fill: rgba(0, 0, 0, .42); pointer-events: none; }
 /* (not .frame: that class is the embedded apps' iframe, and its CSS height would stretch an SVG rect) */
-.cv-map .map-frame { fill: color-mix(in srgb, #fff 4%, transparent); stroke: rgba(255, 255, 255, .92); stroke-width: 1.5; pointer-events: none; }
+.cv-map .map-frame { fill: color-mix(in srgb, #fff 4%, transparent); stroke: color-mix(in srgb, var(--ink) 92%, transparent); stroke-width: 1.5; pointer-events: none; }
 .cv-map.dragging svg, .cv-map.dragging .mb { cursor: grabbing; }
 /* close: a small quiet glyph in the corner, like the cards' tools; a faint tile only under the pointer */
 .cv-map-x {
@@ -2236,7 +2278,7 @@ html[data-ui] .nc-wrap > .nc.glass:hover { border-color: color-mix(in srgb, var(
 .nc-acts button {
   height: 26px; padding: 0 9px; display: inline-flex; align-items: center; gap: 5px; border-radius: 7px;
   font: 500 11.5px var(--body); color: var(--ink); background: color-mix(in srgb, var(--surface-2) 92%, #000);
-  border: 1px solid rgba(255, 255, 255, .08); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); transition: background .15s, color .15s;
+  border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); transition: background .15s, color .15s;
 }
 .nc-acts button:hover { background: var(--surface-2); color: var(--accent); }
 .nc-acts button svg { color: var(--accent); }
@@ -2397,10 +2439,10 @@ html[data-ui="minimal"] .top .btn.glass { border: 0; background: none; box-shado
 html[data-ui="minimal"] .top { position: relative; }
 html[data-ui="minimal"] .top .search-btn.btn.glass {
   position: absolute; left: 50%; transform: translateX(-50%); width: min(380px, 36vw); height: 34px; padding: 0 6px 0 13px;
-  justify-content: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent;
+  justify-content: flex-start; gap: 10px; border: 1px solid transparent; border-radius: 8px; background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--faint); font-weight: 400; transition: border-color .15s, background .15s, color .15s;
 }
-html[data-ui="minimal"] .top .search-btn.btn.glass:hover { border-color: color-mix(in srgb, var(--ink) 16%, transparent); background: color-mix(in srgb, var(--ink) 3%, transparent); color: var(--muted); }
+html[data-ui="minimal"] .top .search-btn.btn.glass:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--muted); }
 html[data-ui="minimal"] .top .search-btn kbd { margin-left: auto; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 11px; }
 html[data-ui="minimal"] .top .crumb { order: -2; }
 html[data-ui="minimal"] .clock span { font: 500 12.5px var(--body); color: var(--faint); }
@@ -2632,16 +2674,16 @@ html[data-ui="minimal"] .cal .cal-side { margin-left: auto; }
   flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--muted);
   transition: background .15s, color .15s, opacity .15s;
 }
-.orch-br-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .07); color: var(--ink); }
-.orch-br-btn:active:not(:disabled) { background: rgba(255, 255, 255, .1); }
+.orch-br-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.orch-br-btn:active:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .orch-br-btn:disabled { opacity: .3; cursor: default; }
 .orch-br-btn.on { color: var(--accent); }
 .orch-br-addr {
   position: relative; flex: 1; min-width: 0; height: 26px; margin: 0 6px; border-radius: 999px; cursor: text;
-  background: rgba(255, 255, 255, .045); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05);
+  background: color-mix(in srgb, var(--ink) 45%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 5%, transparent);
   transition: background .15s, box-shadow .15s;
 }
-.orch-br-addr:hover { background: rgba(255, 255, 255, .065); }
+.orch-br-addr:hover { background: color-mix(in srgb, var(--ink) 65%, transparent); }
 .orch-br-addr:focus-within { background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
 .orch-br-url {
   width: 100%; height: 100%; padding: 0 14px; border: 0; background: none; outline: none; color: var(--ink); font: 400 12.5px var(--body);
@@ -2676,14 +2718,14 @@ html[data-ui="minimal"] .cal .cal-side { margin-left: auto; }
 .orch-br-view.phone { display: flex; justify-content: center; }
 /* held at its size while its card grows or shrinks, until a frame comes at the new size (toggleMax, draw()) */
 .orch-br-view canvas.held { flex: none; width: var(--hw) !important; height: var(--hh) !important; }
-.orch-br-view.phone canvas { flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 12px 40px rgba(0, 0, 0, .45); }
+.orch-br-view.phone canvas { flex: none; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent), 0 12px 40px rgba(0, 0, 0, .45); }
 /* the desktop app's real browser (mountWebview), dressed as Brave: the tab strip, the toolbar, the page. One webview
    per tab, stacked; the ones behind are .off. */
 .orch-br-view.wv webview { position: absolute; inset: 0; display: flex; background: #fff; }
 body.alt-held .orch-br-view.wv webview { pointer-events: none; } /* Alt+drag moves the card (altHeld) */
 .orch-br-view.wv webview.off { visibility: hidden; pointer-events: none; }
 .orch-br-view.wv .wv-shot { position: absolute; z-index: 1; pointer-events: none; } /* stands in for the page while the canvas zooms */
-.orch-br-view.wv.phone webview { left: calc(50% - 195px); right: auto; width: 390px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 12px 40px rgba(0, 0, 0, .45); }
+.orch-br-view.wv.phone webview { left: calc(50% - 195px); right: auto; width: 390px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent), 0 12px 40px rgba(0, 0, 0, .45); }
 .orch-br.bv { display: flex; flex-direction: column; }
 .bv-strip {
   flex: none; display: flex; align-items: flex-end; gap: 2px; height: 42px; padding: 9px 8px 0; overflow: hidden;
@@ -2694,17 +2736,17 @@ body.alt-held .orch-br-view.wv webview { pointer-events: none; } /* Alt+drag mov
   border-radius: 10px 10px 0 0; color: var(--muted); font: 400 12.5px var(--body); cursor: default; user-select: none;
   transition: background .12s, color .12s;
 }
-.bv-tab:hover:not(.on) { background: rgba(255, 255, 255, .05); color: var(--ink); }
+.bv-tab:hover:not(.on) { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
 .bv-tab.on { background: var(--win-bg); color: var(--ink); }
-.bv-tab:not(.on):not(:hover) + .bv-tab:not(.on):not(:hover)::before { content: ""; position: absolute; left: -2px; top: 9px; bottom: 9px; width: 1px; background: rgba(255, 255, 255, .1); }
+.bv-tab:not(.on):not(:hover) + .bv-tab:not(.on):not(:hover)::before { content: ""; position: absolute; left: -2px; top: 9px; bottom: 9px; width: 1px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .bv-fav { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--muted); }
 .bv-fav img { width: 16px; height: 16px; border-radius: 3px; object-fit: contain; }
 .bv-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .bv-x { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; color: var(--muted); opacity: 0; }
 .bv-tab:is(:hover, .on) .bv-x { opacity: 1; }
-.bv-x:hover { background: rgba(255, 255, 255, .12); color: var(--ink); }
+.bv-x:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
 .bv-new { flex: none; width: 28px; height: 28px; margin: 0 0 3px 4px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
-.bv-new:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
+.bv-new:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
 .bv-tab.born { animation: bv-tab-in var(--t2) var(--ease) both; } /* a new tab grows in from the + */
 @keyframes bv-tab-in { from { opacity: 0; transform: translateY(5px) scale(.94); } }
 /* a private tab: Brave's purple, on the tab and on the toolbar while it's the one shown */
@@ -2712,13 +2754,13 @@ body.alt-held .orch-br-view.wv webview { pointer-events: none; } /* Alt+drag mov
 .bv-tab.private .bv-fav { color: color-mix(in srgb, var(--priv) 80%, #fff); }
 .bv-tab.private.on { background: color-mix(in srgb, #8b5cf6 22%, var(--win-bg)); }
 .bv.private .orch-br-bar { background: color-mix(in srgb, #8b5cf6 22%, var(--win-bg)); }
-.bv.private .orch-br-addr { background: color-mix(in srgb, #8b5cf6 18%, rgba(255, 255, 255, .06)); }
+.bv.private .orch-br-addr { background: color-mix(in srgb, #8b5cf6 18%, color-mix(in srgb, var(--ink) 6%, transparent)); }
 /* the toolbar: full-size round buttons, the address on the left with its lock (the full address while you type) */
 .bv .orch-br-bar { height: 46px !important; padding: 0 8px !important; gap: 2px; }
 .bv .orch-br-btn { width: 34px; height: 34px; border-radius: 50%; color: var(--ink); }
 .bv .orch-br-btn svg { width: 18px; height: 18px; }
-.bv .orch-br-addr { height: 34px; margin: 0 6px; background: rgba(255, 255, 255, .07); box-shadow: none; }
-.bv .orch-br-addr:hover { background: rgba(255, 255, 255, .1); }
+.bv .orch-br-addr { height: 34px; margin: 0 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); box-shadow: none; }
+.bv .orch-br-addr:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .bv .orch-br-url { padding: 0 16px; font-size: 14px; }
 .bv .orch-br-disp { inset: 0 16px 0 14px; justify-content: flex-start; font-size: 14px; color: color-mix(in srgb, var(--ink) 45%, transparent); }
 .bv .orch-br-disp svg { flex: none; margin-right: 10px; color: var(--muted); }
@@ -2734,8 +2776,8 @@ body.alt-held .orch-br-view.wv webview { pointer-events: none; } /* Alt+drag mov
 .orch-br-msg svg { color: var(--faint); opacity: .55; margin-bottom: 4px; }
 .orch-br-msg b { font: 500 13px var(--body); color: var(--ink); opacity: .85; }
 .orch-br-msg small { max-width: 340px; font-size: 12px; color: var(--faint); }
-.orch-br-msg .btn { margin-top: 8px; height: 28px; padding: 0 14px; font-size: 12px; border-radius: 999px; background: rgba(255, 255, 255, .07); color: var(--ink); }
-.orch-br-msg .btn:hover { background: rgba(255, 255, 255, .12); }
+.orch-br-msg .btn { margin-top: 8px; height: 28px; padding: 0 14px; font-size: 12px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.orch-br-msg .btn:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 .orch-br-view[data-s="blank"] .orch-br-msg { cursor: text; }
 .orch-br-view[data-s="blank"] .orch-br-msg b { font-weight: 400; color: var(--muted); }
 .orch-br-view[data-s="start"] .orch-br-msg svg { animation: br-breathe 1.6s ease-in-out infinite; }
@@ -2798,3 +2840,32 @@ body.phone .td-add input { font-size: 16px; } /* under 16px iOS zooms the page i
 body.phone .td-task .td-acts { display: none; }
 body.phone .td-task .td-meta { display: flex; opacity: 1; }
 body.phone :is(.td-nt, .td-sep) { display: none; } /* recent notes: the Notes tab has them */
+
+
+/* ---------- Glass over the wallpaper ----------
+   The top bar floats (a capsule that stays as the page scrolls under it). The page is one sheet of glass; with the week
+   strip pinned, the strip is the sheet's first row. Panels inside the sheet are a lighter glass (.glass). The wallpaper
+   is smooth, so the sheet needs no blur of its own: only what floats over content blurs (--vibrancy). */
+/* The top bar is three islands of glass on the wallpaper, like the canvas's: where you are, search, what you can do.
+   It stays as the page scrolls under it; the gaps between the islands let clicks through. */
+html[data-ui] body:not(.svc-full) .top { position: sticky !important; top: 12px; z-index: 22; margin-top: 12px; padding: 0 !important; gap: 8px; pointer-events: none; }
+body:not(.svc-full) .top > * { pointer-events: auto; }
+body:not(.svc-full) .top :is(.crumb, .top-acts, .search-btn.btn, .svc-switch) {
+  height: 44px; border-radius: 999px; background: var(--material) !important; backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy);
+  border: 1px solid var(--hairline) !important; box-shadow: var(--float-shadow);
+}
+.top .crumb { align-items: center; padding: 0 20px 0 16px; }
+.top-acts { display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 0 5px 0 16px; flex: none; }
+.top-acts .clock { margin: 0 8px 0 0; }
+.top-acts .btn.glass { border: 0; background: none; }
+html[data-ui="minimal"] body:not(.app) .top .search-btn.btn.glass { width: min(420px, 36vw); padding: 0 8px 0 16px; }
+body:is(.app, .agents):not(.svc-full) .top { top: 8px; margin-top: 8px; }
+body:is(.app, .agents):not(.svc-full) .top :is(.crumb, .top-acts, .search-btn.btn, .svc-switch) { height: 38px; }
+body:not(.app, .agents, .canvas-page, .canvas-full, .svc-full) main {
+  margin: 14px auto 0; padding: 30px 36px 40px !important; border-radius: 28px;
+  background: var(--sheet); border: 1px solid var(--hairline); box-shadow: 0 20px 60px rgb(0 0 0 / .16);
+}
+.cal:not(.float), html[data-ui="minimal"] .cal.float { margin: 14px auto 0 !important; padding: 10px 14px !important; border: 1px solid var(--hairline) !important; border-bottom: 0 !important; border-radius: 28px 28px 0 0 !important; background: var(--sheet) !important; }
+:is(html[data-ui="minimal"] body, body:not(.cal-float)):not(.phone, .app, .agents, .canvas-page, .canvas-full, .svc-full) main { margin-top: 0 !important; border-top-color: var(--line); border-radius: 0 0 28px 28px; }
+body.home main { margin-bottom: 0; }
+@media (max-width: 640px) { body:not(.app, .agents, .canvas-page, .canvas-full, .svc-full) main { padding: 18px 16px 24px !important; border-radius: 22px; } .top .crumb { padding: 0 14px 0 12px; } .top-acts { padding: 0 3px 0 6px; } }

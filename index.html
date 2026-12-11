@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Overlook</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='5' fill='%23f4b88f'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='5' fill='%230a84ff'/></svg>">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="theme-color" content="#121212">
+<meta name="theme-color" content="#0c0d1a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&family=JetBrains+Mono:wght@400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&family=Caveat:wght@400..700&display=swap" rel="stylesheet">
-<script>try { document.documentElement.dataset.theme = localStorage.getItem("overlook.theme") || "overlook"; document.documentElement.dataset.ui = localStorage.getItem("overlook.ui") || "minimal"; } catch {}</script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&family=Caveat:wght@400..700&display=swap" rel="stylesheet">
+<script>try { const d = document.documentElement.dataset, look = localStorage.getItem("overlook.look") || "auto"; d.theme = localStorage.getItem("overlook.theme") || "overlook"; d.ui = localStorage.getItem("overlook.ui") || "minimal"; d.look = look === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : look; } catch {}</script>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -21,11 +21,11 @@
 <header class="top">
   <div class="crumb"><a href="#/" title="Home"><b>Overlook</b></a><span>/</span><span id="crumb">Home</span></div>
   <div class="svcbar" id="svcbar"></div>
-  <div class="clock"><span id="time"></span></div>
   <button class="glass btn search-btn" data-act="cmdk" title="Search notes, pages and actions (/ or Ctrl+K)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd>/</kbd></button>
+  <div class="top-acts"><div class="clock"><span id="time"></span></div>
   <button class="glass btn ui-btn" data-act="ui-toggle" id="ui-btn" title="Switch interface (V)">Minimal <kbd>V</kbd></button>
   <button class="glass btn cap-btn" data-act="capture" title="Capture to today's note (C)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6 5.6 1.9-5.6 1.9L12 18l-1.9-5.6-5.6-1.9 5.6-1.9z"/></svg><span>Capture</span> <kbd>C</kbd></button>
-  <button class="glass btn full-btn" data-act="app-full" id="full-btn" title="Full screen (F)" aria-label="Full screen"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button class="glass btn full-btn" data-act="app-full" id="full-btn" title="Full screen (F)" aria-label="Full screen"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
 </header>
 
 <section class="cal glass" id="cal" aria-label="Calendar"></section>
@@ -34,6 +34,7 @@
 <div id="canvas-host" class="canvas-host"></div>
 
 <div class="dockwrap" id="dockwrap"><button type="button" class="dock-pill" id="dock-pill" aria-label="Show the dock"></button><nav class="dock glass" id="dock" aria-label="Pages"></nav></div>
+
 
 <dialog id="capture" class="glass" aria-label="Capture">
   <div class="seg capture-tabs" role="tablist" aria-label="Capture mode">
