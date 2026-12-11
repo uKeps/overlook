@@ -6,6 +6,7 @@ const fs = require("node:fs"), os = require("node:os"), path = require("node:pat
 
 const BASE = process.env.OVERLOOK_APP_URL || `http://127.0.0.1:${process.env.PORT || 3333}/`;
 const GUEST = path.join(__dirname, "guest.cjs");
+const IS_MAC = process.platform === "darwin";
 const web = (u) => /^(https?:\/\/|about:blank$)/i.test(u || "");
 let win = null;
 
@@ -18,7 +19,8 @@ app.commandLine.appendSwitch("disable-blink-features", "AutomationControlled");
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
-app.on("window-all-closed", () => app.quit());
+app.on("window-all-closed", () => { if (!IS_MAC) app.quit(); });
+app.on("activate", () => { if (!win) createWindow(); else { win.show(); win.focus(); } });
 
 // The right-click menu a browser has: navigation, editing, links, images, Inspect.
 function contextMenu(wc, p, page) {
@@ -66,7 +68,9 @@ function askPermission(wc, perm, done, details) {
 // "Import logins from Zen": the cookies of your Firefox-family browser copied into the card browser's session, so its
 // sites know you. The database is copied first (the browser keeps it open); containers and partitioned cookies stay
 // behind, and so do saved passwords (encrypted with that browser's key).
-const FIREFOXES = [["Zen", ".config/zen"], ["Zen", ".zen"], ["Firefox", ".mozilla/firefox"], ["LibreWolf", ".librewolf"]];
+const FIREFOXES = IS_MAC
+  ? [["Zen", "Library/Application Support/zen"], ["Firefox", "Library/Application Support/Firefox"], ["LibreWolf", "Library/Application Support/LibreWolf"]]
+  : [["Zen", ".config/zen"], ["Zen", ".zen"], ["Firefox", ".mozilla/firefox"], ["LibreWolf", ".librewolf"]];
 function firefoxProfile() {
   for (const [name, dir] of FIREFOXES) {
     const root = path.join(os.homedir(), dir), read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch { return ""; } };
@@ -105,16 +109,28 @@ async function importLogins() {
 }
 // "Import logins from Brave": the cookies of your Brave (its default profile) and of the browser the cards used before
 // the desktop app (the server's, in cache/browser-profile: where you signed in to sites from a card), decrypted and set in
-// the card browser's session. Chromium on Linux encrypts them with AES-128-CBC: "v11" with a key from the keyring
-// ("Brave Safe Storage", read with secret-tool), "v10" with a fixed one; since database version 24 the plain text starts
-// with a SHA-256 of the cookie's host. A cookie that doesn't decrypt is left out.
-const BRAVES = [path.join(os.homedir(), ".config/BraveSoftware/Brave-Browser/Default/Cookies"), path.join(__dirname, "..", "cache/browser-profile/Default/Cookies")];
+// the card browser's session. Chromium encrypts them with AES-128-CBC: on Linux "v11" uses a key from the keyring
+// ("Brave Safe Storage", read with secret-tool, PBKDF2 1 iter) and "v10" uses "peanuts"; on macOS "v10" uses the
+// Keychain ("Brave Safe Storage", read with `security`, PBKDF2 1003 iters). Since database version 24 the plain text
+// starts with a SHA-256 of the cookie's host. A cookie that doesn't decrypt is left out.
+const BRAVES = [
+  path.join(os.homedir(), IS_MAC ? "Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies" : ".config/BraveSoftware/Brave-Browser/Default/Cookies"),
+  path.join(__dirname, "..", "cache/browser-profile/Default/Cookies"),
+];
 const CHROME_SAME_SITE = { 0: "no_restriction", 1: "lax", 2: "strict" }; // -1: unspecified
 function braveKeys() {
-  const crypto = require("node:crypto"), key = (pw) => crypto.pbkdf2Sync(pw, "saltysalt", 1, 16, "sha1");
+  const crypto = require("node:crypto"), { execFileSync } = require("node:child_process");
+  const key = (pw, iters) => crypto.pbkdf2Sync(pw, "saltysalt", iters, 16, "sha1");
+  if (IS_MAC) {
+    let pw = "";
+    for (const args of [["find-generic-password", "-w", "-s", "Brave Safe Storage", "-a", "Brave"], ["find-generic-password", "-w", "-s", "Brave Safe Storage"]]) {
+      try { pw = execFileSync("security", args, { encoding: "utf8", timeout: 10_000 }).trim(); if (pw) break; } catch {}
+    }
+    return { v10: [...(pw ? [key(pw, 1003)] : []), key("peanuts", 1003)] };
+  }
   let pw = "";
-  try { pw = require("node:child_process").execFileSync("secret-tool", ["lookup", "application", "brave"], { encoding: "utf8", timeout: 10_000 }).trim(); } catch {}
-  return { v10: key("peanuts"), ...(pw && { v11: key(pw) }) };
+  try { pw = execFileSync("secret-tool", ["lookup", "application", "brave"], { encoding: "utf8", timeout: 10_000 }).trim(); } catch {}
+  return { v10: [key("peanuts", 1)], ...(pw && { v11: [key(pw, 1)] }) };
 }
 async function importBrave() {
   const files = BRAVES.filter((f) => fs.existsSync(f));
@@ -131,15 +147,21 @@ async function importBrave() {
       db.close();
       for (const c of rows) {
         let value = c.value;
-        const enc = Buffer.from(c.encrypted_value || []), key = keys[enc.subarray(0, 3).toString()];
+        const enc = Buffer.from(c.encrypted_value || []), cands = keys[enc.subarray(0, 3).toString()];
         if (enc.length) {
-          if (!key) continue;
-          try {
-            const d = crypto.createDecipheriv("aes-128-cbc", key, Buffer.alloc(16, " ")), out = Buffer.concat([d.update(enc.subarray(3)), d.final()]);
-            const hashed = ver >= 24 && out.subarray(0, 32).equals(crypto.createHash("sha256").update(c.host_key).digest());
-            if (ver >= 24 && !hashed) continue; // the wrong key: garbage, not a cookie
-            value = out.subarray(hashed ? 32 : 0).toString("utf8");
-          } catch { continue; }
+          if (!cands?.length) continue;
+          let decoded = null;
+          for (const key of cands) {
+            try {
+              const d = crypto.createDecipheriv("aes-128-cbc", key, Buffer.alloc(16, " ")), out = Buffer.concat([d.update(enc.subarray(3)), d.final()]);
+              const hashed = ver >= 24 && out.subarray(0, 32).equals(crypto.createHash("sha256").update(c.host_key).digest());
+              if (ver >= 24 && !hashed) continue; // the wrong key: garbage, not a cookie
+              decoded = out.subarray(hashed ? 32 : 0).toString("utf8");
+              break;
+            } catch {}
+          }
+          if (decoded === null) continue;
+          value = decoded;
         }
         const exp = c.has_expires ? c.expires_s - 11644473600 : 0; // seconds since 1601 (microseconds, too big to read as a number) -> since 1970
         if (!c.host_key || (exp && exp * 1000 < now)) continue;
@@ -230,22 +252,7 @@ app.on("web-contents-created", (_e, wc) => {
   }
 });
 
-app.whenReady().then(() => {
-  // No application menu: Electron's default one bound Ctrl+W to closing Overlook and Ctrl+R to reloading it, keys a
-  // browser card's page (its tabs, its reload) needs. Copy, paste and the rest still work without it.
-  Menu.setApplicationMenu(null);
-  for (const ses of SESSIONS.map((s) => session.fromPartition(s))) {
-    ses.setPermissionRequestHandler(askPermission);
-    // a plain Chrome user agent: with "Electron/…" in it Google refuses to sign in ("this browser may not be secure")
-    ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|overlook)\/\S+/gi, ""));
-    // Google still spots an embedded Chromium (the user agent alone is not enough) and refuses to sign in: its sign-in
-    // pages get a Firefox user agent and no Chromium client hints, which it accepts (Min browser does the same).
-    ses.webRequest.onBeforeSendHeaders({ urls: ["https://accounts.google.com/*"] }, ({ requestHeaders: h }, done) => {
-      for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
-      done({ requestHeaders: { ...h, "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0" } });
-    });
-  }
-  if (shieldsOn()) shields(true).catch((e) => console.error("ad blocking:", e.message));
+function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 920, title: "Overlook", autoHideMenuBar: true, backgroundColor: "#141414",
     icon: path.join(__dirname, "..", "icon.png"),
@@ -260,4 +267,31 @@ app.whenReady().then(() => {
   wc.on("did-fail-load", (_e, code, _d, url, main) => { if (main && code !== -3) setTimeout(() => win?.loadURL(BASE), 2000); });
   win.on("closed", () => { win = null; });
   win.loadURL(BASE);
+}
+
+app.whenReady().then(() => {
+  // On Linux/Windows: no application menu, because Electron's default one bound Ctrl+W to closing Overlook and Ctrl+R
+  // to reloading it, keys a browser card's page needs. On macOS, a null menu breaks Cmd+C/V/X/A/Z/Q everywhere: keep a
+  // minimal App + Edit menu without Close (Cmd+W) or Reload (Cmd+R) so browser cards still own those keys.
+  Menu.setApplicationMenu(IS_MAC ? Menu.buildFromTemplate([
+    { label: app.name, submenu: [{ role: "about" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] },
+    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+  ]) : null);
+  if (IS_MAC && app.dock) try { app.dock.setIcon(path.join(__dirname, "..", "icon.png")); } catch {}
+  const firefoxUA = IS_MAC
+    ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0"
+    : "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
+  for (const ses of SESSIONS.map((s) => session.fromPartition(s))) {
+    ses.setPermissionRequestHandler(askPermission);
+    // a plain Chrome user agent: with "Electron/…" in it Google refuses to sign in ("this browser may not be secure")
+    ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|overlook)\/\S+/gi, ""));
+    // Google still spots an embedded Chromium (the user agent alone is not enough) and refuses to sign in: its sign-in
+    // pages get a Firefox user agent and no Chromium client hints, which it accepts (Min browser does the same).
+    ses.webRequest.onBeforeSendHeaders({ urls: ["https://accounts.google.com/*"] }, ({ requestHeaders: h }, done) => {
+      for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k)) delete h[k];
+      done({ requestHeaders: { ...h, "User-Agent": firefoxUA } });
+    });
+  }
+  if (shieldsOn()) shields(true).catch((e) => console.error("ad blocking:", e.message));
+  createWindow();
 });

@@ -1,6 +1,54 @@
 #!/bin/sh
-# Overlook's desktop app (desktop/main.cjs): any Electron runs it. ELECTRON_BIN, else `electron`, else the newest
-# electronNN on the PATH (Arch packages them so). PORT / OVERLOOK_APP_URL point it at another Overlook.
-bin=${ELECTRON_BIN:-$(command -v electron || for b in $(ls /usr/bin/electron[0-9]* 2>/dev/null | sort -V); do :; done; echo "$b")}
-[ -n "$bin" ] && [ -x "$bin" ] || { echo "No Electron found: install one (e.g. your distro's electron package) or set ELECTRON_BIN" >&2; exit 1; }
-exec "$bin" --ozone-platform-hint=auto "$(dirname "$(readlink -f "$0")")" "$@"
+# Overlook's desktop app (desktop/main.cjs): any Electron runs it. ELECTRON_BIN, else `electron` on PATH,
+# local node_modules, macOS Electron.app, or the newest electronNN on Linux. PORT / OVERLOOK_APP_URL point
+# it at another Overlook.
+self=$0
+while [ -L "$self" ]; do
+  dir=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self=$link ;;
+    *) self="$dir/$link" ;;
+  esac
+done
+dir=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)
+repo=$(dirname -- "$dir")
+os=$(uname -s)
+
+find_electron() {
+  if [ -n "$ELECTRON_BIN" ]; then printf '%s\n' "$ELECTRON_BIN"; return; fi
+  if command -v electron >/dev/null 2>&1; then command -v electron; return; fi
+  for cand in "$dir/node_modules/.bin/electron" "$repo/node_modules/.bin/electron"; do
+    if [ -x "$cand" ]; then printf '%s\n' "$cand"; return; fi
+  done
+  if [ "$os" = "Darwin" ]; then
+    for cand in \
+      "/Applications/Electron.app/Contents/MacOS/Electron" \
+      "$HOME/Applications/Electron.app/Contents/MacOS/Electron" \
+      "/opt/homebrew/bin/electron" \
+      "/usr/local/bin/electron"
+    do
+      if [ -x "$cand" ]; then printf '%s\n' "$cand"; return; fi
+    done
+  else
+    b=""
+    for cand in $(ls /usr/bin/electron[0-9]* 2>/dev/null | sort -V); do b=$cand; done
+    if [ -n "$b" ]; then printf '%s\n' "$b"; return; fi
+  fi
+}
+
+bin=$(find_electron)
+if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+  if [ "$os" = "Darwin" ]; then
+    echo "No Electron found: install it (e.g. brew install --cask electron, or bun add -d electron) or set ELECTRON_BIN" >&2
+  else
+    echo "No Electron found: install one (e.g. your distro's electron package) or set ELECTRON_BIN" >&2
+  fi
+  exit 1
+fi
+
+if [ "$os" = "Linux" ]; then
+  exec "$bin" --ozone-platform-hint=auto "$dir" "$@"
+else
+  exec "$bin" "$dir" "$@"
+fi

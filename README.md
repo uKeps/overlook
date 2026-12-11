@@ -33,7 +33,7 @@ straight from disk (no database, no cloud) and is MIT licensed.
 
 ## Quick start
 
-Needs [Bun](https://bun.sh) 1.4+. Built and tested on Linux.
+Needs [Bun](https://bun.sh) 1.4+. Runs on Linux and macOS.
 
 ```sh
 git clone https://github.com/uKeps/overlook && cd overlook
@@ -153,13 +153,16 @@ the first one in the file that can run here. `agents.example.json` has one of ea
   `tailscale serve --bg 3333` opens it to your devices over HTTPS.
 - **ImageMagick** (`magick`) downscales and caches images; without it, originals are served.
 - **Desktop app**: `desktop/run` opens Overlook in a window of its own with any Electron you have (`electron`,
-  your distro's `electronNN`, or `ELECTRON_BIN`). There a browser card is a real browser: tabs (Ctrl+T, Ctrl+W,
-  Ctrl+Tab), private tabs (Ctrl+Shift+N, kept in memory only), ad and tracker blocking, popups for sign-ins,
-  downloads, uploads, sound, video and a right-click menu with Inspect. The card's ≡ menu imports your logins from
-  Zen/Firefox or Brave. The web page keeps working as before. `PORT` or `OVERLOOK_APP_URL` points it at another
-  Overlook.
+  your Linux distro's `electronNN`, macOS `brew install --cask electron` / `Electron.app`, a local
+  `bun add -d electron`, or `ELECTRON_BIN`). There a browser card is a real browser: tabs (Ctrl/Cmd+T,
+  Ctrl/Cmd+W, Ctrl+Tab), private tabs (Ctrl/Cmd+Shift+N, kept in memory only), ad and tracker blocking,
+  popups for sign-ins, downloads, uploads, sound, video and a right-click menu with Inspect. The card's ≡ menu
+  imports your logins from Zen/Firefox or Brave. The web page keeps working as before. `PORT` or
+  `OVERLOOK_APP_URL` points it at another Overlook.
 
-## Run on login (Linux, systemd)
+## Run on login
+
+### Linux (systemd)
 
 ```ini
 # ~/.config/systemd/user/overlook.service
@@ -173,6 +176,40 @@ WantedBy=default.target
 ```
 
 `systemctl --user enable --now overlook`
+
+### macOS (launchd)
+
+Save as `~/Library/LaunchAgents/com.overlook.server.plist` (replace `/Users/YOU` and `bun` path from `which bun`):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.overlook.server</string>
+  <key>WorkingDirectory</key><string>/Users/YOU/overlook</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOU/.bun/bin/bun</string>
+    <string>server.ts</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>/tmp/overlook.log</string>
+  <key>StandardErrorPath</key><string>/tmp/overlook.err</string>
+</dict>
+</plist>
+```
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.overlook.server.plist
+```
+
+To restart after pulling updates: `launchctl kickstart -k gui/$(id -u)/com.overlook.server`.
 
 ## For agents
 
