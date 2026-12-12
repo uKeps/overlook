@@ -3052,3 +3052,37 @@ test("folder picker recovers from deleted folders, mounts lazily, and provides m
     expect(appCss).toContain(sel);
   }
 });
+
+test("unified canvas selection moves cards and Excalidraw sketches together without hijacking drawing mode", () => {
+  const appJs = readFileSync(`${REPO}/app.js`, "utf8");
+  const appCss = readFileSync(`${REPO}/app.css`, "utf8");
+
+  // 1. Canvas maintains a unified sketch selection set + dedicated overlay layer synced with pan/zoom
+  expect(appJs).toContain("orchSketchSelected = new Set()");
+  expect(appJs).toContain('id="orch-sketch-sel-layer"');
+  expect(appJs).toContain('id="orch-sketch-sel"');
+  expect(appCss).toContain(".orch-sketch-sel-layer");
+  expect(appCss).toContain(".orch-sketch-sel {");
+
+  // 2. Unified canvas marquee selects both cards and sketches without forcing setSketch(true)
+  expect(appJs).toContain("const skHits = new Set(sketchIdsIn(boxX1, boxY1, boxX2, boxY2));");
+  expect(appJs).not.toContain('if (ids.length) setSketch(true, "selection")');
+
+  // 3. Card dragging moves selected sketch elements in lockstep and commits them before saveCanvas() for one undo step
+  expect(appJs).toContain("const skDrag = orchSketchSelected.size ? beginSketchDrag(orchSketchSelected) : null;");
+  expect(appJs).toContain("skDrag?.update(dx, dy);");
+  expect(appJs).toContain("skDrag?.commit(lastDx, lastDy, { saveHist: false });");
+
+  // 4. Direct sketch selection dragging also moves any selected cards together, and clicking a card never opens Excalidraw
+  expect(appJs).toContain("function startUnifiedSketchDrag(");
+  expect(appJs).toContain("if (!onCanvasBg(e.target, canvas)) return;");
+
+  // 5. Inside Excalidraw selection mode, hits inside the active selection bbox or its handles pass through to Excalidraw
+  expect(appJs).toContain("function sketchHitSelection(");
+  expect(appJs).toContain("if (sketchHit(e.clientX, e.clientY) || sketchHitSelection(e.clientX, e.clientY)) return;");
+  expect(appJs).toContain("if (sketchToolNow === \"selection\" && !hit && !inSel &&");
+
+  // 6. Undo, Escape, canvas switch, and Delete handle both cards and sketch selection together
+  expect(appJs).toContain("orchSelected.clear(); orchSketchSelected.clear(); updateSelectionUI();");
+  expect(appJs).toContain("if (!orchSelected.size && !orchSketchSelected.size) return;");
+});

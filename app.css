@@ -2883,6 +2883,16 @@ html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [da
 .orch-ink polyline { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .cv-map .map-ink { fill: none; stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .orch-sketch-box { position: absolute; z-index: 7; pointer-events: none; border: 1px solid #6965db; background: rgba(105, 101, 219, .08); border-radius: 2px; }
+.orch-sketch-sel-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 6; transform-origin: 0 0; pointer-events: none; }
+.orch-sketch-sel-layer[hidden], .orch-sketch-sel[hidden] { display: none; }
+.orch-sketch-sel {
+  position: absolute; pointer-events: auto; cursor: grab;
+  border: calc(1.5px / var(--z, 1)) dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border-radius: calc(6px / var(--z, 1));
+  box-shadow: 0 0 0 calc(2px / var(--z, 1)) color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.orch-sketch-sel:active { cursor: grabbing; }
 
 /* Browser card: a slim bar (back, forward, reload, a rounded address field, width/zoom) over the page, whose frames
    come from the server's headless browser. Dark until the first frame: no white flash. */

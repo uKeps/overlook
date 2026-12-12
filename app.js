@@ -1257,7 +1257,7 @@ const CANVAS_BGS = [
 const VALID_BGS = new Set(CANVAS_BGS.map(([k]) => k));
 const bgEntry = (k) => CANVAS_BGS.find(([id]) => id === k) || CANVAS_BGS[0];
 let orchRole = "", orchCwd = "", orchMode = "free", orchDir = "cols", orchRatio = 50, orchBg = "dots",
-  orchPanX = 24, orchPanY = CANVAS_TOP, orchZoom = 1, orchPanes = [], orchSelected = new Set(), orchActive = "", orchMax = "", orchTool = "select",
+  orchPanX = 24, orchPanY = CANVAS_TOP, orchZoom = 1, orchPanes = [], orchSelected = new Set(), orchSketchSelected = new Set(), orchActive = "", orchMax = "", orchTool = "select",
   orchDeckOpen = false, orchMapOpen = true, orchExtra = new Set(), orchTimer = null, orchSigs = new Map(), orchSeq = 1;
 let drawing = null; // a card being drawn: { kind, layer, sheet } (drawCard)
 let cwdOpen = false, cwdBrowse = "~/dev", cwdQuery = "", cwdData = null, cwdPaneKey = "", cwdItems = [], cwdIdx = 0, cwdStart = "", cwdNotice = "", cwdLoading = false, cwdLoadSeq = 0, cwdHideTimer = 0;
@@ -1408,7 +1408,7 @@ async function histStep(back) {
   orchLinks = s.links;
   if (!keys.has(orchActive)) orchActive = "";
   if (!keys.has(orchMax)) orchMax = "";
-  orchSelected.clear(); updateSelectionUI();
+  orchSelected.clear(); orchSketchSelected.clear(); updateSelectionUI();
   if (JSON.stringify(s.sketch) !== JSON.stringify(sketchEls)) {
     sketchEls = s.sketch;
     try { localStorage.setItem(SKETCH_KEY, JSON.stringify(sketchEls)); } catch {}
@@ -1898,12 +1898,33 @@ function updateSelectionUI() {
       n.classList.toggle("selected", orchSelected.has(n.dataset.key));
     });
   }
+  const liveSk = liveSketchEls(), liveIds = new Set(liveSk.map((x) => x.id));
+  for (const id of [...orchSketchSelected]) if (!liveIds.has(id)) orchSketchSelected.delete(id);
+  const selBox = $("#orch-sketch-sel");
+  if (selBox) {
+    const showBox = !sketchOn && orchMode === "free" && !orchMax && orchSketchSelected.size > 0;
+    const b = showBox ? sketchBoundsOf(orchSketchSelected, liveSk) : null;
+    if (b) {
+      const pad = 10;
+      selBox.hidden = false;
+      selBox.style.left = `${b.x - pad}px`;
+      selBox.style.top = `${b.y - pad}px`;
+      selBox.style.width = `${Math.max(16, b.w + pad * 2)}px`;
+      selBox.style.height = `${Math.max(16, b.h + pad * 2)}px`;
+      selBox.style.transform = "";
+    } else {
+      selBox.hidden = true;
+      selBox.style.transform = "";
+    }
+  }
+  const total = orchSelected.size + orchSketchSelected.size;
+  const showSel = total > 1 || orchSketchSelected.size > 0;
   const badge = $("#orch-sel-cnt"), delBtn = $("#orch-del-sel");
   if (badge) {
-    badge.hidden = orchSelected.size < 2;
-    badge.textContent = `${orchSelected.size} selected`;
+    badge.hidden = !showSel;
+    badge.textContent = `${total} selected`;
   }
-  if (delBtn) delBtn.hidden = orchSelected.size < 2;
+  if (delBtn) delBtn.hidden = !showSel;
 }
 // Closing a terminal pane stops what runs in it (a shell, a claude session mid-turn): ask first.
 async function closeLiveOk(keys) {
@@ -1918,22 +1939,37 @@ function askOk(msg, sub, ok) {
   return new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "ok"), { once: true }));
 }
 async function deleteSelectedPanes() {
-  if (!orchSelected.size || !(await closeLiveOk([...orchSelected]))) return;
-  const count = orchSelected.size;
-  for (const k of orchSelected) {
-    const pane = orchPanes.find((p) => paneKey(p) === k);
-    if (pane && pane.kind === "terminal") termClose(pane.id);
+  if (!orchSelected.size && !orchSketchSelected.size) return;
+  if (orchSelected.size && !(await closeLiveOk([...orchSelected]))) return;
+  const paneCount = orchSelected.size;
+  const skCount = orchSketchSelected.size;
+  if (skCount) {
+    const live = liveSketchEls(), drop = sketchExpandIds(orchSketchSelected, live);
+    const next = live.filter((el) => !drop.has(el.id));
+    orchSketchSelected.clear();
+    commitSketchEls(next, { syncApi: true, noteHist: !paneCount });
   }
-  orchPanes = orchPanes.filter((p) => !orchSelected.has(paneKey(p)));
-  orchLinks = orchLinks.filter((l) => !orchSelected.has(l.a) && !orchSelected.has(l.b));
-  if (orchSelected.has(orchActive)) orchActive = orchPanes[0] ? paneKey(orchPanes[0]) : "";
-  orchSelected.clear();
-  updateSelectionUI();
-  toast(`Closed ${count} selected pane${count > 1 ? "s" : ""}`);
-  saveCanvas();
-  orchSigs.clear();
-  agentsBody();
-  orchPaint(true);
+  if (paneCount) {
+    for (const k of orchSelected) {
+      const pane = orchPanes.find((p) => paneKey(p) === k);
+      if (pane && pane.kind === "terminal") termClose(pane.id);
+    }
+    orchPanes = orchPanes.filter((p) => !orchSelected.has(paneKey(p)));
+    orchLinks = orchLinks.filter((l) => !orchSelected.has(l.a) && !orchSelected.has(l.b));
+    if (orchSelected.has(orchActive)) orchActive = orchPanes[0] ? paneKey(orchPanes[0]) : "";
+    orchSelected.clear();
+    updateSelectionUI();
+    toast(skCount
+      ? `Removed ${paneCount} card${paneCount > 1 ? "s" : ""} and ${skCount} drawing element${skCount > 1 ? "s" : ""}`
+      : `Closed ${paneCount} selected pane${paneCount > 1 ? "s" : ""}`);
+    saveCanvas();
+    orchSigs.clear();
+    agentsBody();
+    orchPaint(true);
+  } else {
+    updateSelectionUI();
+    toast(`Deleted ${skCount} drawing element${skCount > 1 ? "s" : ""}`);
+  }
 }
 
 
@@ -2673,7 +2709,64 @@ const SKETCH_COLORS = [["#1e1e1e", "White"], ["#e03131", "Red"], ["#9c36b5", "Vi
 const SKETCH_FILLS = [["#ffc9c9", "Red"], ["#ffec99", "Yellow"], ["#a5d8ff", "Blue"], ["#b2f2bb", "Green"]];
 let sketchEls = (() => { try { return JSON.parse(localStorage.getItem(SKETCH_KEY) || "[]"); } catch { return []; } })();
 let sketchApi = null, sketchOn = false, sketchColor = SKETCH_COLORS[0][0], sketchToolNow = "freedraw";
-const sketchBox = (e) => { const xs = e.points ? e.points.map((p) => e.x + p[0]) : [e.x, e.x + e.width], ys = e.points ? e.points.map((p) => e.y + p[1]) : [e.y, e.y + e.height]; return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; };
+const sketchBox = (e) => {
+  const xs = e.points ? e.points.map((p) => e.x + p[0]) : [e.x, e.x + (e.width || 0)];
+  const ys = e.points ? e.points.map((p) => e.y + p[1]) : [e.y, e.y + (e.height || 0)];
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (!e.angle) return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, c = Math.cos(e.angle), s = Math.sin(e.angle);
+  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([px, py]) => [cx + (px - cx) * c - (py - cy) * s, cy + (px - cx) * s + (py - cy) * c]);
+  const rxs = corners.map((p) => p[0]), rys = corners.map((p) => p[1]);
+  return { x: Math.min(...rxs), y: Math.min(...rys), w: Math.max(...rxs) - Math.min(...rxs), h: Math.max(...rys) - Math.min(...rys) };
+};
+const liveSketchEls = () => (sketchApi ? sketchApi.getSceneElements() : sketchEls).filter((x) => !x.isDeleted);
+function sketchExpandIds(ids, els = liveSketchEls()) {
+  const byId = new Map(els.map((e) => [e.id, e]));
+  const out = new Set();
+  for (const id of ids) { const e = byId.get(id); if (e && !e.locked) out.add(id); }
+  let added = true;
+  while (added) {
+    added = false;
+    for (const e of els) {
+      if (e.locked || out.has(e.id)) continue;
+      if ((e.containerId && out.has(e.containerId)) || (e.frameId && out.has(e.frameId))) { out.add(e.id); added = true; }
+    }
+  }
+  return out;
+}
+function sketchBoundsOf(ids, els = liveSketchEls()) {
+  const expanded = sketchExpandIds(ids, els);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const e of els) {
+    if (!expanded.has(e.id)) continue;
+    const b = sketchBox(e);
+    if (b.x < x0) x0 = b.x;
+    if (b.y < y0) y0 = b.y;
+    if (b.x + b.w > x1) x1 = b.x + b.w;
+    if (b.y + b.h > y1) y1 = b.y + b.h;
+  }
+  return x0 <= x1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+function flushSketchEls() {
+  if (!sketchApi) return;
+  const live = sketchApi.getSceneElements().filter((x) => !x.isDeleted);
+  const sig = live.map((x) => `${x.id}:${x.version}`).join();
+  const prev = sketchEls.map((x) => `${x.id}:${x.version}`).join();
+  if (sig === prev) return;
+  sketchEls = live;
+  try { localStorage.setItem(SKETCH_KEY, JSON.stringify(live)); } catch {}
+  syncWires(); drawMap(); histNote();
+}
+function commitSketchEls(nextEls, { syncApi = true, noteHist = true } = {}) {
+  const live = nextEls.filter((x) => !x.isDeleted);
+  sketchEls = live;
+  sketchSvgSig = "";
+  try { localStorage.setItem(SKETCH_KEY, JSON.stringify(live)); } catch {}
+  if (syncApi && sketchApi) sketchApi.updateScene({ elements: live, captureUpdate: "NEVER" });
+  paintSketchSvg(live);
+  syncWires(); drawMap();
+  if (noteHist) histNote();
+}
 const sketchView = () => ({ scrollX: orchPanX / orchZoom, scrollY: orchPanY / orchZoom, zoom: { value: orchZoom } });
 const sameView = (a, b) => Math.abs(a.scrollX - b.scrollX) < 0.05 && Math.abs(a.scrollY - b.scrollY) < 0.05 && Math.abs(a.zoom.value - b.zoom.value) < 1e-4;
 // What you see of the drawing is an SVG of it (#orch-sketch-svg), moved by the same transform as the cards: it pans and
@@ -2712,7 +2805,7 @@ async function paintSketchSvg(els = sketchEls) {
 // The canvas DOM is rebuilt on every visit: a fresh layer each time, Excalidraw only once there's something to show.
 function addSketchLayer(canvas) {
   sketchApi = null; sketchSvgSig = "";
-  canvas.querySelector("#orch-plane").insertAdjacentHTML("afterend", `<div class="orch-sketch ${sketchOn ? "on" : ""}" id="orch-sketch"></div><div class="orch-sketch-svg" id="orch-sketch-svg" aria-hidden="true"></div><div class="cv-island orch-sketchbar" id="orch-sketchbar" role="toolbar" aria-label="Drawing tools" ${sketchOn ? "" : "hidden"}></div>`);
+  canvas.querySelector("#orch-plane").insertAdjacentHTML("afterend", `<div class="orch-sketch ${sketchOn ? "on" : ""}" id="orch-sketch"></div><div class="orch-sketch-svg" id="orch-sketch-svg" aria-hidden="true"></div><div class="orch-sketch-sel-layer" id="orch-sketch-sel-layer"><div class="orch-sketch-sel" id="orch-sketch-sel" hidden></div></div><div class="cv-island orch-sketchbar" id="orch-sketchbar" role="toolbar" aria-label="Drawing tools" ${sketchOn ? "" : "hidden"}></div>`);
   if (sketchOn) paintSketchBar();
   if (sketchOn || sketchEls.length) mountSketch();
   paintSketchSvg();
@@ -2755,25 +2848,31 @@ async function mountSketch() {
   });
   new ResizeObserver(() => sketchApi?.refresh()).observe(el);
 }
-async function setSketch(on, tool = "freedraw") {
+async function setSketch(on, tool = "freedraw", selectIds = null) {
   if (orchMode !== "free" || orchMax) { if (on) toast("Drawing works on the free canvas"); return; }
   sketchOn = on;
   const el = $("#orch-sketch");
-  if (on) el?.classList.add("on", "moving"); // the SVG shows until Excalidraw has drawn the view (syncSketchView)
+  if (on) {
+    orchSelected.clear(); orchSketchSelected.clear(); updateSelectionUI();
+    el?.classList.add("on", "moving"); // the SVG shows until Excalidraw has drawn the view (syncSketchView)
+  }
   const bar = $("#orch-sketchbar");
   if (bar) bar.hidden = !on;
   paintHud($("#orch-hud"), true);
   if (!on) {
+    flushSketchEls();
     sketchApi?.updateScene({ appState: { selectedElementIds: {}, editingTextElement: null } }); sketchApi?.setActiveTool({ type: "selection" });
     if (sketchApi) await paintSketchSvg(sketchApi.getSceneElements()); // what was just drawn, before Excalidraw hides
     if (!sketchOn) el?.classList.remove("on");
+    updateSelectionUI();
     return;
   }
   paintSketchBar();
   await mountSketch();
   for (let n = 0; n < 50 && !sketchApi; n++) await new Promise((r) => setTimeout(r, 100));
   syncSketchView(true); // strokes land where they're drawn, not where a resting view would put them
-  sketchApi?.setActiveTool({ type: tool }); // the pen from the toolbar or D; the selection when a shape was clicked
+  sketchApi?.setActiveTool({ type: tool }); // the pen from the toolbar or D; the selection when editing a shape
+  if (selectIds?.length) sketchApi?.updateScene({ appState: { selectedElementIds: Object.fromEntries(selectIds.map((id) => [id, true])) } });
   paintSketchBar(tool);
   sketchApi?.refresh();
   $("#orch-sketch .excalidraw")?.focus(); // its keys (Delete, Ctrl+Z, tool letters) work only while it has the focus
@@ -2792,13 +2891,14 @@ function paintSketchBar(tool) {
 // The topmost shape under a screen point (its box plus a few px; `edge`: only near its outline), or null. A label
 // inside a box counts as the box. ponytail: boxes ignore rotation; Excalidraw's own hit test if that ever matters.
 function sketchHit(cx, cy, edge = false) {
-  const lay = $("#orch-sketch");
-  if (!sketchApi || !lay) return null;
+  const lay = $("#orch-sketch") || $("#orch-canvas");
+  if (!lay) return null;
+  const els = liveSketchEls();
+  if (!els.length) return null;
   const r = lay.getBoundingClientRect(), x = (cx - r.left - orchPanX) / orchZoom, y = (cy - r.top - orchPanY) / orchZoom, pad = 8 / orchZoom;
-  const els = sketchApi.getSceneElements();
   for (let i = els.length - 1; i >= 0; i--) {
-    const e = els[i], xs = e.points ? e.points.map((p) => e.x + p[0]) : [e.x, e.x + e.width], ys = e.points ? e.points.map((p) => e.y + p[1]) : [e.y, e.y + e.height];
-    const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+    const e = els[i], bx = sketchBox(e);
+    const x0 = bx.x - pad, x1 = bx.x + bx.w + pad, y0 = bx.y - pad, y1 = bx.y + bx.h + pad;
     if (x < x0 || x > x1 || y < y0 || y > y1) continue;
     // A stroke, line or arrow is hit on its path, not its box (so a scribble over a card doesn't swallow the card).
     if (e.points && e.points.length > 1 && !e.points.some((p, j) => j && segDist(x, y, e.x + e.points[j - 1][0], e.y + e.points[j - 1][1], e.x + p[0], e.y + p[1]) < pad)) continue;
@@ -2807,22 +2907,173 @@ function sketchHit(cx, cy, edge = false) {
   }
   return null;
 }
+// True when the pointer lies inside Excalidraw's active selection box or on its resize/rotation handles.
+function sketchHitSelection(cx, cy) {
+  const lay = $("#orch-sketch");
+  const selIds = sketchSelected();
+  if (!sketchApi || !lay || !selIds.length) return false;
+  const b = sketchBoundsOf(selIds, liveSketchEls());
+  if (!b) return false;
+  const r = lay.getBoundingClientRect(), x = (cx - r.left - orchPanX) / orchZoom, y = (cy - r.top - orchPanY) / orchZoom;
+  const pad = 16 / orchZoom;
+  if (x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad) return true;
+  // Rotation handle sits above the top-center of Excalidraw's selection box.
+  const midX = b.x + b.w / 2, rotY = b.y - 26 / orchZoom;
+  return Math.hypot(x - midX, y - rotY) <= 18 / orchZoom;
+}
 const segDist = (px, py, ax, ay, bx, by) => {
   const dx = bx - ax, dy = by - ay, t = dx || dy ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))) : 0;
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 };
-// Every shape whose path (sampled along each segment) or box touches the canvas-space area; selects them (plus `keep`).
-function sketchPickIn(x0, y0, x1, y1, keep = []) {
-  if (!sketchApi) return [];
+// Every shape whose path (sampled along each segment) or box touches the canvas-space area.
+function sketchIdsIn(x0, y0, x1, y1, els = liveSketchEls()) {
   const inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
   const touched = (el) => {
-    if (el.containerId || el.locked) return false;
+    if (el.containerId || el.locked || el.isDeleted) return false;
     if (!el.points) { const bx = sketchBox(el); return bx.x <= x1 && bx.x + bx.w >= x0 && bx.y <= y1 && bx.y + bx.h >= y0; }
     return el.points.some((p, j) => { const q = el.points[j - 1] || p; return [0, .25, .5, .75, 1].some((t) => inside(el.x + q[0] + (p[0] - q[0]) * t, el.y + q[1] + (p[1] - q[1]) * t)); });
   };
-  const ids = [...new Set([...keep, ...sketchApi.getSceneElements().filter(touched).map((el) => el.id)])];
+  return els.filter(touched).map((el) => el.id);
+}
+function sketchPickIn(x0, y0, x1, y1, keep = []) {
+  if (!sketchApi) return [];
+  const ids = [...new Set([...keep, ...sketchIdsIn(x0, y0, x1, y1, sketchApi.getSceneElements())])];
   sketchApi.updateScene({ appState: { selectedElementIds: Object.fromEntries(ids.map((id) => [id, true])) } });
   return ids;
+}
+// Smoothly moves a set of sketch elements in canvas mode (sketchOn === false), transforming the SVG at 60fps during drag
+// and committing updated element coordinates + history on drop.
+function beginSketchDrag(ids) {
+  const allLive = liveSketchEls();
+  const moving = sketchExpandIds(ids, allLive);
+  if (!moving.size) return null;
+  const allSelected = moving.size === allLive.length;
+  const selBox = $("#orch-sketch-sel"), svgHost = $("#orch-sketch-svg");
+  let active = true, curDx = 0, curDy = 0, split = false;
+  let dragSvg = allSelected ? svgHost?.querySelector("svg") : null;
+  if (!allSelected && svgHost) {
+    const light = isLightTheme();
+    const restEls = allLive.filter((e) => !moving.has(e.id));
+    const moveEls = allLive.filter((e) => moving.has(e.id));
+    loadExcalidraw().then(async (lib) => {
+      if (!active || !lib?.exportToSvg) return;
+      const opts = { appState: { exportBackground: false, exportWithDarkMode: !light }, files: null, exportPadding: 0, skipInliningFonts: true };
+      const [restSvg, moveSvg] = await Promise.all([
+        restEls.length ? lib.exportToSvg({ ...opts, elements: restEls }).catch(() => null) : null,
+        lib.exportToSvg({ ...opts, elements: moveEls }).catch(() => null),
+      ]);
+      if (!active || !svgHost.isConnected || !moveSvg) return;
+      if (restSvg) { const [rx, ry] = lib.getCommonBounds(restEls); restSvg.style.left = `${rx}px`; restSvg.style.top = `${ry}px`; }
+      const [mx, my] = lib.getCommonBounds(moveEls);
+      moveSvg.style.left = `${mx}px`; moveSvg.style.top = `${my}px`;
+      moveSvg.style.transform = `translate(${curDx}px, ${curDy}px)`;
+      svgHost.replaceChildren(...(restSvg ? [restSvg, moveSvg] : [moveSvg]));
+      dragSvg = moveSvg; split = true;
+    }).catch(() => {});
+  }
+  return {
+    update(dx, dy) {
+      curDx = dx; curDy = dy;
+      if (selBox && !selBox.hidden) selBox.style.transform = `translate(${dx}px, ${dy}px)`;
+      if (dragSvg) dragSvg.style.transform = `translate(${dx}px, ${dy}px)`;
+    },
+    commit(dx, dy, { saveHist = true } = {}) {
+      active = false;
+      if (selBox) selBox.style.transform = "";
+      if (dragSvg) dragSvg.style.transform = "";
+      if (!dx && !dy) {
+        if (split) { sketchSvgSig = ""; paintSketchSvg(allLive); }
+        return false;
+      }
+      const now = Date.now();
+      const nextEls = allLive.map((el) => moving.has(el.id)
+        ? { ...el, x: el.x + dx, y: el.y + dy, version: (el.version || 0) + 1, versionNonce: (Math.random() * 2 ** 31) | 0, updated: now }
+        : el);
+      commitSketchEls(nextEls, { syncApi: true, noteHist: saveHist });
+      updateSelectionUI();
+      return true;
+    },
+    cancel() {
+      active = false;
+      if (selBox) selBox.style.transform = "";
+      if (dragSvg) dragSvg.style.transform = "";
+      if (split) { sketchSvgSig = ""; paintSketchSvg(allLive); }
+    },
+  };
+}
+// Dragging selected sketch elements (and any selected cards alongside them) directly on the canvas without opening drawing mode.
+function startUnifiedSketchDrag(e, canvas, clickedId = null) {
+  const plane = $("#orch-plane");
+  const cardTargets = [...orchSelected].map((k) => orchPanes.find((x) => paneKey(x) === k)).filter((p) => p && !p.locked);
+  cardTargets.forEach(ensurePaneRect);
+  const startCards = cardTargets.map((tp) => ({
+    p: tp, x: tp.x, y: tp.y,
+    el: plane ? plane.querySelector(`.orch-pane[data-key="${CSS.escape(paneKey(tp))}"]`) : null,
+  }));
+  const skDrag = beginSketchDrag(orchSketchSelected);
+  if (!skDrag && !startCards.length) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+  const x0 = e.clientX, y0 = e.clientY;
+  let moved = false, lastDx = 0, lastDy = 0;
+  const move = (ev) => {
+    const dx = Math.round((ev.clientX - x0) / orchZoom), dy = Math.round((ev.clientY - y0) / orchZoom);
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+    lastDx = dx; lastDy = dy;
+    for (const item of startCards) {
+      item.p.x = item.x + dx; item.p.y = item.y + dy;
+      if (item.el) { item.el.style.left = `${item.p.x}px`; item.el.style.top = `${item.p.y}px`; }
+    }
+    if (startCards.length) drawLinks();
+    skDrag?.update(dx, dy);
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    if (moved) {
+      if (startCards.length) {
+        for (const { p: q } of startCards) {
+          delete q.home;
+          if (!startCards.some((i) => i.p.kind === "terminal" && i.p.id === q.spawnedBy)) delete q.spawnedBy;
+        }
+        skDrag?.commit(lastDx, lastDy, { saveHist: false });
+        saveCanvas(); // commits both moved cards and moved sketch elements as one undoable history step
+      } else {
+        skDrag?.commit(lastDx, lastDy, { saveHist: true });
+      }
+    } else {
+      skDrag?.cancel();
+      if (clickedId && !e.shiftKey && !e.metaKey && !e.ctrlKey && (orchSelected.size > 0 || orchSketchSelected.size > 1)) {
+        orchSelected.clear(); orchSketchSelected.clear(); orchSketchSelected.add(clickedId);
+        updateSelectionUI();
+      }
+    }
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+function canvasSketchMenu(cx, cy) {
+  const ids = [...orchSketchSelected];
+  if (!ids.length) return canvasMenu(cx, cy);
+  const paintSel = (patch) => {
+    const live = liveSketchEls(), expanded = sketchExpandIds(ids, live);
+    if (patch.strokeColor) sketchColor = patch.strokeColor;
+    const now = Date.now();
+    const next = live.map((e) => expanded.has(e.id)
+      ? { ...e, ...(e.type === "text" ? { strokeColor: patch.strokeColor ?? e.strokeColor } : patch), version: (e.version || 0) + 1, versionNonce: (Math.random() * 2 ** 31) | 0, updated: now }
+      : e);
+    commitSketchEls(next, { syncApi: true, noteHist: true });
+  };
+  const sw = (list, key, extra = {}) => list.map(([c, name]) => ({ label: name, dot: c, run: () => paintSel({ [key]: c, ...extra }) }));
+  const n = ids.length;
+  ctxMenu(cx, cy, [
+    { label: "Edit in drawing mode", ic: "edit", run: () => setSketch(true, "selection", ids) },
+    "-",
+    { label: "Color", ic: "edit", sub: sw(SKETCH_COLORS, "strokeColor") },
+    { label: "Fill", ic: "rect", sub: [{ label: "None", ic: "x", run: () => paintSel({ backgroundColor: "transparent" }) }, ...sw(SKETCH_FILLS, "backgroundColor", { fillStyle: "solid" })] },
+    { label: "Thickness", ic: "type", sub: [["Thin", 1], ["Medium", 2], ["Bold", 4]].map(([l, w]) => ({ label: l, run: () => paintSel({ strokeWidth: w }) })) },
+    "-",
+    { label: n > 1 ? `Delete ${n}` : "Delete", ic: "trash", kbd: "Del", danger: true, run: deleteSelectedPanes },
+  ]);
 }
 const sketchSelected = () => Object.keys(sketchApi?.getAppState().selectedElementIds || {});
 const sketchSelect = (id) => sketchApi?.updateScene({ appState: { selectedElementIds: id ? { [id]: true } : {} } });
@@ -2860,37 +3111,54 @@ function sketchMenu(cx, cy) {
     { label: "Stop drawing", ic: "x", kbd: "Esc", run: () => setSketch(false) },
   ]);
 }
-// Clicks around the sketch: a shape clicked while drawing is off opens it for editing (selected); while drawing with the
-// selection tool, a click on a card (not on a shape) leaves drawing so the next click reaches the card. Right-click on
-// the sketch gets Overlook's menu instead of Excalidraw's long one.
+// Clicks around the sketch: while drawing is off, clicking or dragging the sketch selection box (or a stroke on open
+// canvas) moves it directly on the canvas — alongside any selected cards — without hijacking into drawing mode. Double-click
+// opens Excalidraw in selection mode to resize, rotate, or edit text. Clicking a card never opens Excalidraw. While drawing
+// with the selection tool, dragging inside the selection box or on its handles passes through to Excalidraw; dragging
+// outside starts our touch-select marquee, and clicking a card leaves drawing mode.
 function bindSketchClicks(canvas) {
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || orchMode !== "free" || orchMax) return;
     if (e.altKey && !sketchOn && onCanvasBg(e.target, canvas)) { e.preventDefault(); e.stopImmediatePropagation(); quickInk(e, canvas); return; }
+    if (!sketchOn) {
+      if (isSpacePressed || orchTool !== "select") return;
+      if (e.target.closest?.("#orch-sketch-sel")) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.detail === 2) { setSketch(true, "selection", [...orchSketchSelected]); return; }
+        startUnifiedSketchDrag(e, canvas);
+        return;
+      }
+      // Only pick up a bare stroke on open canvas background — never steal clicks from cards.
+      if (!onCanvasBg(e.target, canvas)) return;
+      const hit = sketchHit(e.clientX, e.clientY, false);
+      if (hit && !hit.locked) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.detail === 2) { setSketch(true, "selection", [hit.id]); return; }
+        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+          if (orchSketchSelected.has(hit.id)) orchSketchSelected.delete(hit.id);
+          else orchSketchSelected.add(hit.id);
+        } else if (!orchSketchSelected.has(hit.id)) {
+          orchSelected.clear(); orchSketchSelected.clear();
+          orchSketchSelected.add(hit.id);
+        }
+        updateSelectionUI();
+        if (orchSketchSelected.has(hit.id)) startUnifiedSketchDrag(e, canvas, hit.id);
+      }
+      return;
+    }
     if (!sketchApi) return;
-    const onCard = !!e.target.closest(".orch-pane"), hit = sketchHit(e.clientX, e.clientY, onCard);
-    if (!sketchOn && hit && (onCard ? !e.target.closest("button, .orch-port, .orch-resize") : onCanvasBg(e.target, canvas))) {
-      e.preventDefault(); e.stopImmediatePropagation();
-      // The same press goes on to Excalidraw once drawing is on, so press-and-drag moves the shape in one gesture.
-      let up = false;
-      addEventListener("pointerup", () => { up = true; }, { once: true });
-      const opts = { clientX: e.clientX, clientY: e.clientY, button: 0, buttons: 1, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true, bubbles: true, cancelable: true };
-      setSketch(true, "selection").then(() => {
-        const cv = $("#orch-sketch canvas.interactive");
-        if (!cv) return sketchSelect(hit.id);
-        cv.dispatchEvent(new PointerEvent("pointerdown", opts));
-        if (up) cv.dispatchEvent(new PointerEvent("pointerup", { ...opts, buttons: 0 })); // already released: a click
-        if (!sketchSelected().includes(hit.id)) sketchSelect(hit.id);
-      });
-    } else if (sketchOn && sketchToolNow === "selection" && !hit && document.elementsFromPoint(e.clientX, e.clientY).some((el) => el.closest(".orch-pane"))) {
+    const hit = sketchHit(e.clientX, e.clientY, false), inSel = sketchHitSelection(e.clientX, e.clientY);
+    if (sketchToolNow === "selection" && !hit && !inSel && document.elementsFromPoint(e.clientX, e.clientY).some((el) => el.closest(".orch-pane"))) {
       e.preventDefault(); e.stopPropagation();
       setSketch(false);
     }
   }, true);
-  // The selection box on the sketch is ours, not Excalidraw's (which selects only what fits entirely inside): it picks
-  // every shape with a point of its path, or its box, in the area, live as it's dragged. Excalidraw never sees the press.
+  // Inside Excalidraw's selection tool: dragging outside any shape and outside the current selection box/handles uses our
+  // touch-select marquee (selects every shape touched, not only fully enclosed). Inside the selection box or on handles,
+  // Excalidraw keeps the pointer so drag/resize/rotate work natively.
   canvas.addEventListener("pointerdown", (e) => {
-    if (!sketchOn || e.button !== 0 || sketchToolNow !== "selection" || !e.target.closest?.(".orch-sketch") || sketchHit(e.clientX, e.clientY)) return;
+    if (!sketchOn || e.button !== 0 || sketchToolNow !== "selection" || !e.target.closest?.(".orch-sketch")) return;
+    if (sketchHit(e.clientX, e.clientY) || sketchHitSelection(e.clientX, e.clientY)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     const r = canvas.getBoundingClientRect(), at = (ev) => [(ev.clientX - r.left - orchPanX) / orchZoom, (ev.clientY - r.top - orchPanY) / orchZoom], a = at(e);
     const keep = e.shiftKey ? sketchSelected() : []; // Shift adds to what was selected
@@ -2904,19 +3172,6 @@ function bindSketchClicks(canvas) {
     pick(e);
     addEventListener("pointermove", pick);
     addEventListener("pointerup", () => { removeEventListener("pointermove", pick); boxEl.remove(); $("#orch-sketch .excalidraw")?.focus(); }, { once: true });
-  }, true);
-  // Drawing off: the canvas's own selection box (for cards) also picks the sketch it touches, live; on release, if it
-  // caught any of it, drawing turns on with that selected (to move, recolor or delete it).
-  canvas.addEventListener("pointerdown", (e) => {
-    if (sketchOn || !sketchApi || e.button !== 0 || e.altKey || orchTool !== "select" || isSpacePressed || !onCanvasBg(e.target, canvas) || orchMode !== "free" || orchMax) return;
-    const r = canvas.getBoundingClientRect(), at = (ev) => [(ev.clientX - r.left - orchPanX) / orchZoom, (ev.clientY - r.top - orchPanY) / orchZoom], a = at(e);
-    let ids = [];
-    const pick = (ev) => { const b = at(ev); if (Math.abs(b[0] - a[0]) * orchZoom > 4 || Math.abs(b[1] - a[1]) * orchZoom > 4) ids = sketchPickIn(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])); };
-    addEventListener("pointermove", pick);
-    addEventListener("pointerup", () => {
-      removeEventListener("pointermove", pick);
-      if (ids.length) setSketch(true, "selection").then(() => sketchApi?.updateScene({ appState: { selectedElementIds: Object.fromEntries(ids.map((id) => [id, true])) } }));
-    }, { once: true });
   }, true);
   canvas.addEventListener("contextmenu", (e) => {
     if (!e.target.closest?.(".orch-sketch.on")) return;
@@ -3819,9 +4074,10 @@ function applyCanvasTransform() {
   const zq = String(Math.round(orchZoom * 20) / 20);
   clearTimeout(zRest);
   if (plane && plane.style.getPropertyValue("--z") !== zq) zRest = setTimeout(() => plane.style.setProperty("--z", zq), plane.style.getPropertyValue("--z") ? 150 : 0);
-  const sk = $("#orch-sketch"), sv = $("#orch-sketch-svg");
+  const sk = $("#orch-sketch"), sv = $("#orch-sketch-svg"), sl = $("#orch-sketch-sel-layer");
   if (sk) { sk.hidden = !free; syncSketchView(); }
   if (sv) { sv.hidden = !free; sv.style.transform = `translate(${px0}px, ${py0}px) scale(${orchZoom})`; } // as the plane's
+  if (sl) { sl.hidden = !free; sl.style.transform = `translate(${px0}px, ${py0}px) scale(${orchZoom})`; sl.style.setProperty("--z", String(orchZoom)); }
   // Patterned backgrounds move and scale with the plane; octave step-doubling (LOD) and alpha attenuation keep
   // low zoom levels (>16px on-screen period) free of moiré shimmer or dot crowding.
   if (canvas) {
@@ -4539,7 +4795,7 @@ function blurCanvasFocus(keepSel = false) {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
   $("#orch-plane")?.querySelectorAll(".orch-pane").forEach((n) => n.classList.remove("typing", "active"));
   orchActive = "";
-  if (!keepSel && orchSelected.size) { orchSelected.clear(); updateSelectionUI(); }
+  if (!keepSel && (orchSelected.size || orchSketchSelected.size)) { orchSelected.clear(); orchSketchSelected.clear(); updateSelectionUI(); }
 }
 // The whole app in the browser's full screen (no tabs or address bar) on any page: F or the header button.
 // It survives page changes; an embedded app's full screen leaves it on when it closes. Leaving the canvas's full screen
@@ -4623,15 +4879,16 @@ function bindCanvasInteractions(canvas) {
   // a press on the canvas or a card takes the view from a glide where it is (the HUD's buttons keep adding to it)
   canvas.addEventListener("pointerdown", (e) => { if (!e.target.closest?.(".cv-island")) stopGlide(); }, true);
   canvas.addEventListener("pointerdown", (e) => {
+    const onSketchSel = !!e.target.closest?.("#orch-sketch-sel");
     const isBg = onCanvasBg(e.target, canvas);
     if (isBg) blurCanvasFocus(e.shiftKey || e.metaKey || e.ctrlKey);
     if (isBg) deckShow(false); // a click on the canvas folds the task bar away, like a popover
     if (orchMode !== "free" || orchMax) return;
     // Over a card the mouse belongs to it (a terminal's middle-click paste, right-click, selection): only the
     // background pans, with the middle or right button, the Pan tool or Space held.
-    if (!isBg && !isSpacePressed) return;
+    if (!isBg && !onSketchSel && !isSpacePressed) return;
 
-    if (e.button === 1 || e.button === 2 || isSpacePressed || (orchTool === "pan" && e.button === 0 && isBg)) {
+    if (e.button === 1 || e.button === 2 || isSpacePressed || (orchTool === "pan" && e.button === 0 && (isBg || onSketchSel))) {
       e.preventDefault();
       try { canvas.setPointerCapture(e.pointerId); } catch {}
       const startX = orchPanX, startY = orchPanY, x0 = e.clientX, y0 = e.clientY;
@@ -4650,7 +4907,7 @@ function bindCanvasInteractions(canvas) {
         saveCanvas();
         // A right-click that didn't drag is a click: the canvas menu (here, not on contextmenu, which fires on the
         // press on Linux and macOS, before we know whether it's a drag).
-        if (e.button === 2) { rightPanAt = Date.now(); if (!moved) canvasMenu(x0, y0); }
+        if (e.button === 2) { rightPanAt = Date.now(); if (!moved) (onSketchSel && !orchSelected.size ? canvasSketchMenu(x0, y0) : canvasMenu(x0, y0)); }
       };
       window.addEventListener("pointermove", movePan);
       window.addEventListener("pointerup", upPan);
@@ -4666,9 +4923,11 @@ function bindCanvasInteractions(canvas) {
       
       if (!e.shiftKey && !e.metaKey && !e.ctrlKey) {
         orchSelected.clear();
+        orchSketchSelected.clear();
         updateSelectionUI();
       }
       const initialSelection = new Set(orchSelected);
+      const initialSketchSelection = new Set(orchSketchSelected);
 
       let marquee = canvas.querySelector(".orch-marquee");
       if (!marquee) {
@@ -4706,6 +4965,10 @@ function bindCanvasInteractions(canvas) {
             if (intersects) orchSelected.add(k);
             else if (!initialSelection.has(k)) orchSelected.delete(k);
           }
+          const skHits = new Set(sketchIdsIn(boxX1, boxY1, boxX2, boxY2));
+          orchSketchSelected.clear();
+          for (const id of initialSketchSelection) orchSketchSelected.add(id);
+          for (const id of skHits) orchSketchSelected.add(id);
           updateSelectionUI();
         }
       };
@@ -4716,6 +4979,7 @@ function bindCanvasInteractions(canvas) {
         if (marquee) marquee.style.display = "none";
         if (!hasDragged && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
           orchSelected.clear();
+          orchSketchSelected.clear();
           updateSelectionUI();
         }
       };
@@ -4789,6 +5053,7 @@ function bindPaneDragResize(card, p) {
         else orchSelected.add(curKey);
       } else if (!orchSelected.has(curKey)) {
         orchSelected.clear();
+        orchSketchSelected.clear();
         orchSelected.add(curKey);
       }
       orchActive = curKey;
@@ -4809,13 +5074,15 @@ function bindPaneDragResize(card, p) {
         y: tp.y,
         el: plane ? plane.querySelector(`.orch-pane[data-key="${CSS.escape(paneKey(tp))}"]`) : null
       }));
+      const skDrag = orchSketchSelected.size ? beginSketchDrag(orchSketchSelected) : null;
 
       const x0 = e.clientX, y0 = e.clientY;
-      let moved = false;
+      let moved = false, lastDx = 0, lastDy = 0;
       const move = (ev) => {
         const dx = Math.round((ev.clientX - x0) / orchZoom);
         const dy = Math.round((ev.clientY - y0) / orchZoom);
         if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+        lastDx = dx; lastDy = dy;
         for (const item of startPositions) {
           item.p.x = item.x + dx;
           item.p.y = item.y + dy;
@@ -4824,15 +5091,22 @@ function bindPaneDragResize(card, p) {
             item.el.style.top = `${item.p.y}px`;
           }
         }
+        skDrag?.update(dx, dy);
         drawLinks();
       };
       const up = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         // moved by hand away from the card that spawned it: it leaves that tree, so the next spawn won't move it back
-        if (moved) for (const { p: q } of startPositions) { delete q.home; if (!startPositions.some((i) => i.p.kind === "terminal" && i.p.id === q.spawnedBy)) delete q.spawnedBy; }
-        if (!moved && !e.shiftKey && !e.metaKey && !e.ctrlKey && orchSelected.size > 1) {
+        if (moved) {
+          for (const { p: q } of startPositions) { delete q.home; if (!startPositions.some((i) => i.p.kind === "terminal" && i.p.id === q.spawnedBy)) delete q.spawnedBy; }
+          skDrag?.commit(lastDx, lastDy, { saveHist: false });
+        } else {
+          skDrag?.cancel();
+        }
+        if (!moved && !e.shiftKey && !e.metaKey && !e.ctrlKey && (orchSelected.size > 1 || orchSketchSelected.size > 0)) {
           orchSelected.clear();
+          orchSketchSelected.clear();
           orchSelected.add(curKey);
           updateSelectionUI();
         }
@@ -5206,9 +5480,10 @@ function paintHud(hud, isFree) {
     // the split has no bottom-right island (it would cover a card): its layout and full screen join the tools
     + (isFree ? "" : sep + b("orch-mode", "grid", orchMax && orchMode === "free" ? "Back to the canvas (Esc)" : "Canvas: free windows, pan and zoom", 'data-m="free"')
       + (orchPanes.length === 2 && !orchMax ? b("orch-dir", orchDir === "rows" ? "cols" : "split", "Side by side / stacked") : "") + full);
-  // the selection shows from two cards up (one card is simply the card you clicked)
-  const view = `<span class="hud-sel" id="orch-sel-cnt" ${orchSelected.size > 1 ? "" : "hidden"}>${orchSelected.size} selected</span>
-    <button type="button" class="hud-btn danger" data-act="orch-del-sel" id="orch-del-sel" title="Close the selected cards (Delete)" aria-label="Close the selected cards" ${orchSelected.size > 1 ? "" : "hidden"}>${icon("trash", 16)}</button>
+  // the selection shows from two items up (or any selected sketch elements on the canvas)
+  const selTotal = orchSelected.size + orchSketchSelected.size, showSel = selTotal > 1 || orchSketchSelected.size > 0;
+  const view = `<span class="hud-sel" id="orch-sel-cnt" ${showSel ? "" : "hidden"}>${selTotal} selected</span>
+    <button type="button" class="hud-btn danger" data-act="orch-del-sel" id="orch-del-sel" title="Remove selected items (Delete)" aria-label="Remove selected items" ${showSel ? "" : "hidden"}>${icon("trash", 16)}</button>
     ${b("orch-bg-menu", "canvasBg", `Background: ${bgEntry(orchBg)[1]} (B)`)}${b("orch-theme-menu", "palette", `Theme: ${themeLabel()}`)}${b("orch-map", "map", orchMapOpen ? "Hide the map (M)" : "Show the map (M)", "", orchMapOpen)}${b("orch-fit", "max", "Fit everything in view (Ctrl+Alt+F)")}${sep}
     <button type="button" class="hud-btn" data-act="orch-zoom" data-d="-0.15" title="Zoom out" aria-label="Zoom out"><span>−</span></button>
     <button type="button" class="hud-btn hud-zoom" data-act="orch-zoom" data-d="0" title="Back to 100%"><span id="orch-zoom-lbl">${Math.round(orchZoom * 100)}%</span></button>
@@ -5620,7 +5895,7 @@ function canvasMenu(cx, cy) {
     { label: "New task…", ic: "spark", run: () => deckShow(true) },
     "-",
     { label: "Paste card", ic: "paste", off: !canvasClip, run: () => placeSpec(canvasClip, at) },
-    free && { label: "Select all", ic: "select", off: !any, run: () => { orchPanes.forEach((p) => orchSelected.add(paneKey(p))); updateSelectionUI(); } },
+    free && { label: "Select all", ic: "select", off: !any && !liveSketchEls().length, run: () => { orchPanes.forEach((p) => orchSelected.add(paneKey(p))); liveSketchEls().forEach((e) => { if (!e.containerId && !e.locked) orchSketchSelected.add(e.id); }); updateSelectionUI(); } },
     "-",
     free && { label: "Arrange windows", ic: "grid", off: !any, run: arrangeCanvasPanes },
     free && { label: "Fit everything", ic: "max", kbd: "Ctrl+Alt+F", off: !any, run: () => { fitCanvasView(); saveCanvas(); } },
@@ -5702,7 +5977,7 @@ function switchCanvas(id, dir) {
   Object.assign(cur, { panes: orchPanes, links: orchLinks, panX: orchPanX, panY: orchPanY, zoom: orchZoom, active: orchActive, max: orchMax, sketch: sketchEls });
   ({ panes: orchPanes = [], links: orchLinks = [], panX: orchPanX = 24, panY: orchPanY = CANVAS_TOP, zoom: orchZoom = 1, active: orchActive = "", max: orchMax = "", sketch: sketchEls = [] } = next);
   for (const k of ["panes", "links", "panX", "panY", "zoom", "active", "max", "sketch"]) delete next[k];
-  canvasId = id; orchSelected.clear(); orchSigs.clear(); mapXf = null;
+  canvasId = id; orchSelected.clear(); orchSketchSelected.clear(); orchSigs.clear(); mapXf = null;
   try { localStorage.setItem(SKETCH_KEY, JSON.stringify(sketchEls)); } catch {}
   histCur = null; // addSketchLayer starts this canvas's history
   saveCanvas();
@@ -5847,12 +6122,13 @@ async function orchPaint(force) {
         const key = card.dataset.key;
         if (e.target.closest("button, a, select, input, textarea, .orch-resize, .orch-port, .dot, .orch-br-view")) return;
         // Selection (for Delete / multi-move) only exists on the free canvas.
-        if (orchMode !== "free" || orchMax) orchSelected.clear();
+        if (orchMode !== "free" || orchMax) { orchSelected.clear(); orchSketchSelected.clear(); }
         else if (e.shiftKey || e.metaKey || e.ctrlKey) {
           if (orchSelected.has(key)) orchSelected.delete(key);
           else orchSelected.add(key);
         } else if (!orchSelected.has(key)) {
           orchSelected.clear();
+          orchSketchSelected.clear();
           orchSelected.add(key);
         }
         if (orchActive !== key) {
@@ -7139,8 +7415,9 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && calDay && !document.querySelector("dialog[open]")) { calDay = ""; calRender(); return; }
   if (e.key === "Escape" && document.body.classList.contains("svc-full")) { svcFull(false); return; }
   if (e.key === "Escape" && route().pg === "agents" && !document.querySelector("dialog[open]") && !inCanvasCardFocus()) {
-    if (orchSelected.size > 0) {
+    if (orchSelected.size > 0 || orchSketchSelected.size > 0) {
       orchSelected.clear();
+      orchSketchSelected.clear();
       updateSelectionUI();
       return;
     }
@@ -7152,7 +7429,8 @@ document.addEventListener("keydown", (e) => {
     }
   }
   const macBackspace = e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey && /Mac/i.test(navigator?.platform || navigator?.userAgent || "");
-  if (((e.key === "Delete" && orchSelected.size > 0) || (macBackspace && orchSelected.size > 0)) && route().pg === "agents" && !orchMax && !document.querySelector("dialog[open]")) {
+  const sketchDel = orchSketchSelected.size > 0 && (e.key === "Delete" || (e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey));
+  if (((e.key === "Delete" && orchSelected.size > 0) || (macBackspace && orchSelected.size > 0) || sketchDel) && route().pg === "agents" && !orchMax && !document.querySelector("dialog[open]")) {
     if (!sketchOn && !e.target.closest("input, textarea, select, [contenteditable], .xterm")) {
       e.preventDefault();
       deleteSelectedPanes();
