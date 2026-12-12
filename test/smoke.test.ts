@@ -3009,3 +3009,46 @@ test("macOS minimalist themes (dark + light), translucent minimal ambient canvas
   expect(appJs).toContain('data-act="cv-canvases"');
   expect(appJs).toContain("exportWithDarkMode: !light");
 });
+
+test("folder picker recovers from deleted folders, mounts lazily, and provides macOS breadcrumb navigation", async () => {
+  const appJs = readFileSync(`${REPO}/app.js`, "utf8");
+  const appCss = readFileSync(`${REPO}/app.css`, "utf8");
+
+  // 1. /api/dirs rejects non-existent folders (400) while returning parent, roots, dirs (with git flag), and deep for valid ones
+  expect((await fetch(`${BASE}/api/dirs?path=${encodeURIComponent(`${VAULT}/does-not-exist-folder`)}`)).status).toBe(400);
+  const dirs = await (await fetch(`${BASE}/api/dirs?path=${encodeURIComponent(VAULT)}`)).json();
+  expect(dirs.path).toBe(VAULT);
+  expect(typeof dirs.short).toBe("string");
+  expect(Array.isArray(dirs.roots) && dirs.roots.some((r: any) => r.label === "Vault")).toBe(true);
+  expect(dirs.dirs.every((d: any) => typeof d.git === "boolean")).toBe(true);
+
+  // 2. Lazy body mount (never broken on desktop re-entry) and ancestor fallback when saved cwd is deleted
+  expect(appJs).toContain("function ensureCwdPop()");
+  expect(appJs).toContain("function closeCwdPop(");
+  expect(appJs).toContain("function cwdFallbacks(raw)");
+  expect(appJs).toContain("function cwdCrumbs(shortPath)");
+  expect(appJs).not.toContain('document.querySelectorAll("#cwd-pop").forEach((n) => n.remove())');
+  expect(appJs).toContain("not found — showing");
+
+  // 3. Interactive breadcrumbs, quick places, "Use" selection pill, filter clear, and sheet-safe Escape/outside-click
+  expect(appJs).toContain('class="cwd-crumbs"');
+  expect(appJs).toContain('class="cwd-use"');
+  expect(appJs).toContain('class="cwd-places"');
+  expect(appJs).toContain('data-act="cwd-clear"');
+  expect(appJs).toContain('if (cwdOpen) { closeCwdPop(); return; }');
+  expect(appJs).toContain('e.key === "ArrowRight"');
+  expect(appJs).toContain('e.key === "ArrowLeft"');
+  expect(appJs).toContain('!cwdOpen && !e.ctrlKey');
+
+  // 4. macOS glass styling uses adaptive tokens (works in Light and Dark modes) with no hardcoded dark backgrounds
+  const cwdBlock = appCss.match(/^\.cwd-pop\s*\{[^}]+\}/m)?.[0] || "";
+  expect(cwdBlock).toContain("var(--material)");
+  expect(cwdBlock).toContain("var(--vibrancy)");
+  expect(cwdBlock).toContain("var(--hairline)");
+  expect(cwdBlock).toContain("var(--float-shadow)");
+  expect(cwdBlock).toContain("var(--ease)");
+  expect(cwdBlock).not.toContain("#000");
+  for (const sel of [".cwd-head", ".cwd-crumbs", ".cwd-use", ".cwd-places", ".cwd-notice", ".cwd-git", ".cwd-pop.out"]) {
+    expect(appCss).toContain(sel);
+  }
+});
