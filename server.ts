@@ -15,7 +15,7 @@ import { readTodos, addTodo, editTodo, deleteTodo, parseTask } from "./todos";
 import { pushStore, validSub } from "./push";
 import { readCards, addCard, answerCard, removeCard, RETIRE, type Card } from "./cards";
 import { attach, deskTab, input, safeUrl } from "./browser";
-import { loadAgents, defaultAgent, ready, models, efforts, defaultEffort, runTask, continueTask, retryTask, getTask, stopTask, deleteTask, taskList, routineRunning, openers, openIn, loadSchedule, addScheduled, removeScheduled, startScheduler, listDirs, loadTasks, detectTerminals, detectShells, spawnTerminal, shellPath, dirOr, agentArgv, tuiArgv, tuiOk, tuiResumes, tuiLogs, loggedConversation, openPty, getPty, closePty, listPtys, sessionBusy, sessionStarted, resizePty, replayOf, setWires, ptyPeers, ptyRead, ptySend, ptySpawn, takeSpawns, ptyContext, ptyWrite, ptySketch, ptyDraw, ptyBrowser, ptyDone, ptyClose, setVaultRoot, handoffs, withCanvas, waitsForYou, GHOSTTY_TERM } from "./tasks";
+import { loadAgents, defaultAgent, ready, models, efforts, defaultEffort, runTask, continueTask, retryTask, getTask, stopTask, deleteTask, taskList, routineRunning, openers, openIn, loadSchedule, addScheduled, removeScheduled, startScheduler, listDirs, loadTasks, detectTerminals, detectShells, spawnTerminal, shellPath, dirOr, agentArgv, tuiArgv, tuiOk, tuiResumes, tuiLogs, loggedConversation, openPty, getPty, closePty, listPtys, sessionBusy, sessionStarted, resizePty, replayOf, setWires, ptyPeers, ptyList, ptyRead, ptySend, ptySendBatch, ptyAsk, ptyConnect, ptySpawn, takeSpawns, ptyContext, ptyNoteRead, ptyWrite, ptyNoteEdit, ptySketch, ptyDraw, ptySketchClear, ptySketchShot, resolveSketchShot, ptyBrowser, ptyDone, ptyClose, setVaultRoot, handoffs, withCanvas, waitsForYou, GHOSTTY_TERM } from "./tasks";
 
 let ROOT = resolve(process.env.VAULT_DIR || `${import.meta.dir}/example-vault`);
 const PORT = Number(process.env.PORT) || 3333;
@@ -1084,16 +1084,37 @@ async function handle(req: Request, port: number) {
     // the desktop app's webview for a browser card (browser.ts deskTab)
     if (p === "/api/browser/desktop") return !sameOrigin(req) ? new Response("forbidden", { status: 403 }) : /^[\w-]{1,80}$/.test(String(b.id)) && deskTab(String(b.id), b.port, b.target) ? json({ ok: true }) : new Response("bad card", { status: 400 });
     if (p === "/api/canvas/wires") return !sameOrigin(req) ? new Response("forbidden", { status: 403 }) : setWires(b.client, b.wires, b.names, b.ctx, b.sketch, b.parents) ? json({ ok: true }) : new Response("bad client", { status: 400 });
+    if (p === "/api/canvas/sketch-shot") return !sameOrigin(req) ? new Response("forbidden", { status: 403 }) : resolveSketchShot(b.id, b) ? json({ ok: true }) : new Response("unknown shot", { status: 400 });
     if (p === "/api/pty/peers") { const r = ptyPeers(b.from, b.token); return typeof r === "string" ? new Response(r, { status: 403 }) : json({ peers: r }); }
+    if (p === "/api/pty/list") {
+      const waiting = new Map(panesWaiting().map((w) => [w.id, w.needs]));
+      const byId = new Map(listPtys().map((t) => [t.id, paneState(t, waiting.get(t.id))]));
+      const r = ptyList(b.from, b.token, (t) => byId.get(t.id) || "");
+      return typeof r === "string" ? new Response(r, { status: 403 }) : json(r);
+    }
     if (p === "/api/pty/read") { const r = ptyRead(b.from, b.token, b.to, Number(b.lines) || 60); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
-    if (p === "/api/pty/send") { const r = ptySend(b.from, b.token, b.to, b.text); return r === true ? json({ ok: true }) : new Response(r, { status: 400 }); }
+    if (p === "/api/pty/send") { const r = ptySend(b.from, b.token, b.to, b.text, { raw: !!b.raw }); return r === true ? json({ ok: true }) : new Response(r, { status: 400 }); }
+    if (p === "/api/pty/send-batch") { const r = ptySendBatch(b.from, b.token, b.messages, !!b.raw); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/ask") { const r = await ptyAsk(b.from, b.token, b.to, b.text, Number(b.timeout) || 90); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/connect") { const r = await ptyConnect(b.from, b.token, b.a, b.b); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
     if (p === "/api/pty/context") { const r = await ptyContext(b.from, b.token, !!b.fresh, !!b.hook); return typeof r === "string" ? new Response(r, { status: 403 }) : json({ items: r }); }
     if (p === "/api/pty/done") { const r = ptyDone(b.from, b.token, b.text); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
     if (p === "/api/pty/close-card") { const r = await ptyClose(b.from, b.token, b.to); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
-    if (p === "/api/pty/browser") { const r = await ptyBrowser(b.from, b.token, b.cmd, b.arg); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/browser") {
+      const r = await ptyBrowser(b.from, b.token, b.cmd, b.arg, {
+        card: str(b.card), newCard: !!b.newCard, name: str(b.name), width: Number(b.width) || undefined, height: Number(b.height) || undefined,
+        target: str(b.target), value: typeof b.value === "string" ? b.value : undefined, clear: !!b.clear, mobile: typeof b.mobile === "boolean" ? b.mobile : undefined,
+        px: Number(b.px) || undefined, direction: str(b.direction),
+      });
+      return typeof r === "string" ? new Response(r, { status: 400 }) : json(r);
+    }
     if (p === "/api/pty/sketch") { const r = ptySketch(b.from, b.token); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
-    if (p === "/api/pty/draw") { const r = await ptyDraw(b.from, b.token, b.text); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/draw") { const r = await ptyDraw(b.from, b.token, b.elements || b.mermaid || b.group ? b : b.text); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/sketch-clear") { const r = await ptySketchClear(b.from, b.token, b); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/sketch-shot") { const r = await ptySketchShot(b.from, b.token, b.includeCards !== false); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/note-read") { const r = await ptyNoteRead(b.from, b.token, b.to, Number(b.startLine) || 1, Number(b.maxLines) || 200); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
     if (p === "/api/pty/write") { const r = await ptyWrite(b.from, b.token, b.to, b.text, !!b.append); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/note-edit") { const r = await ptyNoteEdit(b.from, b.token, b.to, b.oldText, b.newText, !!b.replaceAll); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
     if (p === "/api/pty/spawn") { const r = await ptySpawn(b.from, b.token, b, loadAgents(import.meta.dir).filter(tuiOk).map((a) => a.id)); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
     // The canvas takes the cards its agents asked for; like wires, only Overlook's own page may.
     if (p === "/api/canvas/spawns") return !sameOrigin(req) ? new Response("forbidden", { status: 403 }) : json({ spawns: takeSpawns(b.panes, b.done) });
@@ -1159,7 +1180,15 @@ async function handle(req: Request, port: number) {
       defaultShell: defaultShell,
     });
   }
-  if (p === "/api/note") return json(await note(url.searchParams.get("path") ?? ""));
+  if (p === "/api/note") {
+    const np = url.searchParams.get("path") ?? "";
+    if (url.searchParams.get("raw") === "1") {
+      const hit = (await notes()).find((x) => x.path === np);
+      if (!hit) return new Response("not found", { status: 404 });
+      return json({ path: hit.path, title: hit.title, markdown: await Bun.file(`${ROOT}/${hit.path}`).text() });
+    }
+    return json(await note(np));
+  }
   if (p === "/api/search") return json(await search(url.searchParams.get("q") ?? ""));
   if (p === "/api/todos") return json({ today: today(), todos: await readTodos(TODOS()) });
   if (p === "/api/push/key") return json({ key: await push.key(), subs: push.count() });

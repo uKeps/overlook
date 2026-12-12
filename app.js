@@ -1289,14 +1289,17 @@ function syncWires(force) {
   const ctx = {};
   for (const l of links) for (const [t, o] of [[l.a, l.b], [l.b, l.a]]) {
     const p = term(t) && panes.find((x) => paneKey(x) === o), add = (item) => (ctx[term(t)] ||= []).push({ key: o, name: paneLabel(p), ...item });
-    if (p?.kind === "sticky") add({ text: p.text || "" });
+    if (p?.kind === "sticky") add({ text: p.text || "", ...(p.tone ? { tone: p.tone } : {}) });
     if (p?.kind === "note") add({ path: p.id });
     if (p?.kind === "terminal") add({ term: p.id });
     if (p?.kind === "browser") add({ browser: p.id, url: p.url || "" });
   }
   // Each canvas's drawing with the terminals on it: `overlook sketch` answers with the caller's own canvas.
   const sketch = canvases.map((c) => (c.id === canvasId ? [orchPanes, sketchEls] : [c.panes || [], c.sketch || []]))
-    .map(([ps, els]) => ({ text: sketchText(els), terms: ps.filter((p) => p.kind === "terminal").map((p) => p.id) })).filter((k) => k.text);
+    .map(([ps, els]) => {
+      const live = (els || []).filter((e) => !e.isDeleted);
+      return { text: sketchText(live, ps), count: live.length, freehand: live.filter((e) => e.type === "freedraw").length, terms: ps.filter((p) => p.kind === "terminal").map((p) => p.id) };
+    }).filter((k) => k.text || k.count > 0);
   const body = JSON.stringify({ wires, names, ctx, sketch, parents });
   if (body === wiresSent && !force) return;
   wiresSent = body; wiresAt = Date.now();
@@ -2357,22 +2360,34 @@ const loadExcalidraw = () => (excalidrawLib ??= (async () => {
   document.head.insertAdjacentHTML("beforeend", `<link rel="stylesheet" href="/vendor/excalidraw/index.css">`);
   return import("/vendor/excalidraw.js");
 })().catch((e) => { excalidrawLib = null; throw e; }));
-// What the sketch says, for an agent (overlook sketch): its texts, and which labelled shapes the arrows join.
-function sketchText(els) {
-  const byId = new Map(els.map((x) => [x.id, x]));
-  const label = (x) => x && (x.type === "text" ? x.text : els.find((y) => y.type === "text" && y.containerId === x.id)?.text || x.type);
-  const lines = els.filter((x) => x.type === "text" && !x.containerId).map((x) => `- ${x.text.replace(/\n/g, " ")}`);
-  for (const x of els) if (x.type === "rectangle" || x.type === "ellipse" || x.type === "diamond") { const t = label(x); if (t !== x.type) lines.push(`- [${x.type}] ${t.replace(/\n/g, " ")}`); }
-  for (const x of els) if (x.type === "arrow" && (x.startBinding || x.endBinding)) {
-    lines.push(`- ${label(byId.get(x.startBinding?.elementId)) || "?"} → ${label(byId.get(x.endBinding?.elementId)) || "?"}`.replace(/\n/g, " "));
+// What the sketch says, for an agent (overlook sketch / sketch_read): its texts, labelled shapes, arrows, groups, and freehand marks.
+function sketchText(els, panes = orchPanes) {
+  const live = (els || []).filter((x) => !x.isDeleted);
+  const byId = new Map(live.map((x) => [x.id, x]));
+  const label = (x) => x && (x.type === "text" ? x.text : live.find((y) => y.type === "text" && y.containerId === x.id)?.text || x.type);
+  const tagOf = (x) => {
+    const parts = [x.id];
+    if (x.customData?.group) parts.push(`group=${x.customData.group}`);
+    if (typeof x.x === "number" && typeof x.y === "number") parts.push(`@${Math.round(x.x)},${Math.round(x.y)}`);
+    return `(${parts.join(" ")})`;
+  };
+  const lines = live.filter((x) => x.type === "text" && !x.containerId).map((x) => `- [text] ${x.text.replace(/\n/g, " ")} ${tagOf(x)}`);
+  for (const x of live) if (x.type === "rectangle" || x.type === "ellipse" || x.type === "diamond" || x.type === "frame") {
+    const t = x.type === "frame" ? (x.name || "frame") : label(x);
+    if (t !== x.type) lines.push(`- [${x.type}] ${t.replace(/\n/g, " ")} ${tagOf(x)}`);
+  }
+  for (const x of live) if (x.type === "arrow" && (x.startBinding || x.endBinding)) {
+    const mid = live.find((y) => y.type === "text" && y.containerId === x.id)?.text?.replace(/\n/g, " ");
+    const a = label(byId.get(x.startBinding?.elementId)) || "?", b = label(byId.get(x.endBinding?.elementId)) || "?";
+    lines.push(`- ${a} ${mid ? `—[${mid}]→` : "→"} ${b} ${tagOf(x)}`.replace(/\n/g, " "));
   }
   // What has no words (strokes, empty shapes) still says where the user marked: by the card it's on or nearest to.
   const where = new Map();
-  for (const x of els) {
-    if (x.type === "text" || x.type === "arrow" || x.containerId || (label(x) !== x.type && x.type !== "freedraw")) continue;
+  for (const x of live) {
+    if (x.type === "text" || x.type === "arrow" || x.type === "frame" || x.containerId || (label(x) !== x.type && x.type !== "freedraw")) continue;
     const cx = x.x + (x.width || 0) / 2, cy = x.y + (x.height || 0) / 2;
-    const near = orchPanes.filter((p) => typeof p.x === "number").map((p) => ({ p, d: Math.hypot(Math.max(p.x - cx, 0, cx - p.x - p.w), Math.max(p.y - cy, 0, cy - p.y - p.h)) })).sort((a, b) => a.d - b.d)[0];
-    const at = near && near.d < 200 ? `${near.d === 0 ? "on" : "next to"} card "${paneLabel(near.p)}"` : "on the open canvas";
+    const near = (panes || []).filter((p) => typeof p.x === "number").map((p) => ({ p, d: Math.hypot(Math.max(p.x - cx, 0, cx - p.x - p.w), Math.max(p.y - cy, 0, cy - p.y - p.h)) })).sort((a, b) => a.d - b.d)[0];
+    const at = near && near.d < 220 ? `${near.d === 0 ? "on" : "next to"} card "${paneLabel(near.p)}"` : "on the open canvas";
     const kind = x.type === "freedraw" ? "freehand stroke" : `empty ${x.type}`, k = `${kind}|${at}`;
     where.set(k, (where.get(k) || 0) + 1);
   }
@@ -2679,29 +2694,198 @@ function quickInk(e, canvas) {
   };
   addEventListener("pointermove", move); addEventListener("pointerup", up);
 }
-// An agent's `overlook draw`: Mermaid becomes shapes, placed right of the agent's card.
-async function sketchFromMermaid(src, parent) {
-  if (!$("#orch-sketch")) return "the canvas isn't showing";
+const SKETCH_COLOR_MAP = { white: "#1e1e1e", black: "#1e1e1e", red: "#e03131", violet: "#9c36b5", purple: "#9c36b5", blue: "#1971c2", green: "#2f9e44", orange: "#e8590c", yellow: "#f08c00", gray: "#868e96" };
+const SKETCH_FILL_MAP = { red: "#ffc9c9", yellow: "#ffec99", blue: "#a5d8ff", green: "#b2f2bb", violet: "#eebefa", purple: "#eebefa", orange: "#ffd8a8", transparent: "transparent" };
+const pickStroke = (c) => !c ? "#1e1e1e" : SKETCH_COLOR_MAP[String(c).toLowerCase()] || (/^#[0-9a-f]{3,8}$/i.test(c) ? c : "#1e1e1e");
+const pickFill = (c) => !c ? "transparent" : SKETCH_FILL_MAP[String(c).toLowerCase()] || (/^#[0-9a-f]{3,8}$/i.test(c) ? c : "transparent");
+const findCardOn = (panes, ref) => {
+  const q = String(ref || "").replace(/^card:/i, "").trim().toLowerCase();
+  if (!q) return null;
+  return (panes || []).find((p) => p.id?.toLowerCase() === q || paneKey(p).toLowerCase() === q || paneLabel(p).toLowerCase().includes(q)) || null;
+};
+
+// Builds Excalidraw elements from declarative agent specs (rect, ellipse, diamond, text, arrow, frame) with optional card anchoring.
+function buildAgentSketch(specs, lib, panes, existing, parent, group) {
+  const skeletons = [], boxById = new Map();
+  let autoX = 0, autoY = 0, hasAbsolute = false;
+  const uid = (hint) => (typeof hint === "string" && /^[\w-]{1,40}$/.test(hint)) ? hint : `ag_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const nonArrows = specs.filter((e) => e.type !== "arrow");
+  const arrows = specs.filter((e) => e.type === "arrow");
+  for (const e of nonArrows) {
+    const id = uid(e.id);
+    if (e.type === "frame" && Array.isArray(e.wrap_cards) && e.wrap_cards.length) {
+      const cards = e.wrap_cards.map((r) => findCardOn(panes, r)).filter((p) => p && typeof p.x === "number");
+      if (cards.length) {
+        hasAbsolute = true;
+        const pad = Number(e.padding) || 36;
+        const x = Math.min(...cards.map((p) => p.x)) - pad, y = Math.min(...cards.map((p) => p.y)) - pad - (e.label ? 28 : 0);
+        const w = Math.max(...cards.map((p) => p.x + p.w)) - x + pad, h = Math.max(...cards.map((p) => p.y + p.h)) - y + pad;
+        boxById.set(id, { x, y, w, h });
+        skeletons.push({ id, type: "rectangle", x, y, width: w, height: h, strokeColor: pickStroke(e.color || "blue"), backgroundColor: pickFill(e.fill), strokeStyle: "dashed", strokeWidth: 2, roundness: { type: 3 }, customData: { by: parent?.id || "", group } });
+        if (e.label) skeletons.push({ id: `${id}_lbl`, type: "text", x: x + 12, y: y + 8, text: String(e.label).slice(0, 120), fontSize: 18, strokeColor: pickStroke(e.color || "blue"), customData: { by: parent?.id || "", group } });
+        continue;
+      }
+    }
+    const near = e.near_card ? findCardOn(panes, e.near_card) : null;
+    const w = Math.max(40, Math.min(1200, Number(e.w ?? e.width) || (e.type === "text" ? 180 : 180)));
+    const h = Math.max(30, Math.min(800, Number(e.h ?? e.height) || (e.type === "text" ? 32 : 84)));
+    let x, y;
+    if (typeof e.x === "number" && typeof e.y === "number") { x = e.x; y = e.y; hasAbsolute = true; }
+    else if (near && typeof near.x === "number") { x = near.x + near.w + 48; y = near.y + autoY; autoY += h + 28; hasAbsolute = true; }
+    else { x = autoX; y = autoY; autoX += w + 70; if (autoX > 760) { autoX = 0; autoY += 140; } }
+    boxById.set(id, { x, y, w, h });
+    if (e.type === "text") {
+      skeletons.push({ id, type: "text", x, y, text: String(e.text ?? e.label ?? "").slice(0, 1000) || "Note", fontSize: Math.max(12, Math.min(48, Number(e.size) || 18)), strokeColor: pickStroke(e.color), customData: { by: parent?.id || "", group } });
+    } else {
+      const kind = e.type === "rect" || e.type === "frame" ? "rectangle" : e.type;
+      const fill = pickFill(e.fill);
+      skeletons.push({
+        id, type: kind, x, y, width: w, height: h,
+        strokeColor: pickStroke(e.color), backgroundColor: fill, fillStyle: fill === "transparent" ? "hachure" : "solid",
+        strokeStyle: e.type === "frame" ? "dashed" : "solid", strokeWidth: 2, roundness: kind === "rectangle" ? { type: 3 } : undefined,
+        ...(e.label ? { label: { text: String(e.label).slice(0, 300), fontSize: 16 } } : {}),
+        customData: { by: parent?.id || "", group },
+      });
+    }
+  }
+  const boxOf = (ref) => {
+    if (!ref) return null;
+    if (boxById.has(ref)) return { id: ref, box: boxById.get(ref), bind: true };
+    const ex = existing.find((x) => !x.isDeleted && x.id === ref);
+    if (ex) return { id: ex.id, box: sketchBox(ex), bind: true };
+    const card = findCardOn(panes, ref);
+    if (card && typeof card.x === "number") { hasAbsolute = true; return { id: "", box: { x: card.x, y: card.y, w: card.w, h: card.h }, bind: false }; }
+    return null;
+  };
+  for (const e of arrows) {
+    const a = boxOf(e.from), b = boxOf(e.to);
+    if (!a || !b) continue;
+    const ax = a.box.x + a.box.w / 2, ay = a.box.y + a.box.h / 2, bx = b.box.x + b.box.w / 2, by = b.box.y + b.box.h / 2;
+    const dx = bx - ax, dy = by - ay;
+    const sx = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? a.box.x + a.box.w + 4 : a.box.x - 4) : ax;
+    const sy = Math.abs(dx) >= Math.abs(dy) ? ay : (dy >= 0 ? a.box.y + a.box.h + 4 : a.box.y - 4);
+    const tx = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? b.box.x - 4 : b.box.x + b.box.w + 4) : bx;
+    const ty = Math.abs(dx) >= Math.abs(dy) ? by : (dy >= 0 ? b.box.y - 4 : b.box.y + b.box.h + 4);
+    skeletons.push({
+      id: uid(e.id), type: "arrow", x: sx, y: sy, width: tx - sx, height: ty - sy,
+      strokeColor: pickStroke(e.color), strokeWidth: 2,
+      ...(a.bind ? { start: { id: a.id } } : {}), ...(b.bind ? { end: { id: b.id } } : {}),
+      ...(e.label ? { label: { text: String(e.label).slice(0, 120), fontSize: 14 } } : {}),
+      customData: { by: parent?.id || "", group },
+    });
+  }
+  const els = lib.convertToExcalidrawElements(skeletons, { regenerateIds: false });
+  return { els, hasAbsolute };
+}
+
+// An agent's `overlook draw` / `sketch_draw`: Mermaid or declarative shapes, placed beside the agent's card (or anchored to cards).
+async function sketchFromAgent(spec, parent) {
+  if (!$("#orch-sketch")) return { why: "the canvas isn't showing" };
   const lib = await loadExcalidraw().catch(() => null);
-  if (!lib) return "the drawing tools didn't load";
-  let els;
-  try { els = await lib.fromMermaid(src); } catch (e) { return `Mermaid: ${String(e?.message || e).slice(0, 160)}`; }
-  // The card that asked is on a canvas not showing: the drawing goes onto that one's.
+  if (!lib) return { why: "the drawing tools didn't load" };
   const on = hiddenOn(parent);
   if (!on) {
     await mountSketch();
     for (let n = 0; n < 50 && !sketchApi; n++) await new Promise((r) => setTimeout(r, 100));
-    if (!sketchApi) return "the drawing tools didn't load";
+    if (!sketchApi) return { why: "the drawing tools didn't load" };
   }
-  const had = on ? on.sketch || [] : sketchApi.getSceneElements().filter((e) => !e.isDeleted);
-  // beside its card, below what's already there (an earlier drawing, a note), not on top of it
-  const bs = els.map(sketchBox), minX = Math.min(...bs.map((b) => b.x)), minY = Math.min(...bs.map((b) => b.y));
-  const at = clearSpot({ x: (parent?.x ?? 0) + (parent?.w ?? 0) + 60, y: parent?.y ?? 0, w: Math.max(...bs.map((b) => b.x + b.w)) - minX, h: Math.max(...bs.map((b) => b.y + b.h)) - minY },
-    [...had.map(sketchBox), ...(on?.panes || orchPanes).filter((p) => typeof p.x === "number")]);
-  for (const e of els) { e.x += at.x - minX; e.y += at.y - minY; }
-  if (on) { (on.sketch ||= []).push(...els); saveCanvas(); return ""; }
-  sketchApi.updateScene({ elements: [...sketchApi.getSceneElements(), ...els] });
-  return "";
+  const panes = on?.panes || orchPanes;
+  const rawHad = on ? (on.sketch || []) : sketchApi.getSceneElements();
+  const group = spec.group || "";
+  const kept = (spec.replace && group) ? rawHad.filter((e) => e.customData?.group !== group) : rawHad;
+  const had = kept.filter((e) => !e.isDeleted);
+  let els = [], hasAbsolute = false;
+  if (Array.isArray(spec.elements) && spec.elements.length) {
+    try {
+      const built = buildAgentSketch(spec.elements, lib, panes, had, parent, group);
+      els = built.els; hasAbsolute = built.hasAbsolute;
+    } catch (e) { return { why: `sketch elements: ${String(e?.message || e).slice(0, 160)}` }; }
+  } else {
+    try { els = await lib.fromMermaid(spec.text || ""); } catch (e) { return { why: `Mermaid: ${String(e?.message || e).slice(0, 160)}` }; }
+  }
+  if (!els.length) return { why: "nothing to draw" };
+  for (const e of els) e.customData = { ...(e.customData || {}), by: parent?.id || "", ...(group ? { group } : {}) };
+  if (!hasAbsolute) {
+    // beside its card, below what's already there (an earlier drawing, a note), not on top of it
+    const bs = els.map(sketchBox), minX = Math.min(...bs.map((b) => b.x)), minY = Math.min(...bs.map((b) => b.y));
+    const at = clearSpot({ x: (parent?.x ?? 0) + (parent?.w ?? 0) + 60, y: parent?.y ?? 0, w: Math.max(...bs.map((b) => b.x + b.w)) - minX, h: Math.max(...bs.map((b) => b.y + b.h)) - minY },
+      [...had.map(sketchBox), ...panes.filter((p) => typeof p.x === "number")]);
+    for (const e of els) { e.x += at.x - minX; e.y += at.y - minY; }
+  }
+  const next = [...kept, ...els];
+  if (on) { on.sketch = next; saveCanvas(); syncWires(true); }
+  else {
+    sketchEls = next;
+    sketchApi.updateScene({ elements: next });
+    await paintSketchSvg(next);
+    saveCanvas(); syncWires(true);
+  }
+  return { why: "", result: { drawn: els.length, group, ids: els.filter((e) => !e.containerId).map((e) => e.id).slice(0, 30) } };
+}
+// Keep backward-compatible alias used by tests.
+async function sketchFromMermaid(src, parent) { return (await sketchFromAgent({ text: src }, parent)).why; }
+
+async function sketchClearAgent(spec, parent) {
+  const on = hiddenOn(parent);
+  const cur = on ? (on.sketch || []) : (sketchApi ? sketchApi.getSceneElements() : sketchEls);
+  const idSet = Array.isArray(spec.ids) ? new Set(spec.ids) : null;
+  const match = (e) => {
+    if (e.isDeleted) return false;
+    if (spec.all) return true;
+    if (idSet && (idSet.has(e.id) || (e.containerId && idSet.has(e.containerId)))) return true;
+    if (spec.group && e.customData?.group === spec.group) return true;
+    if (spec.mine && parent && e.customData?.by === parent.id) return true;
+    return false;
+  };
+  let removed = 0;
+  const next = cur.filter((e) => { if (match(e)) { removed++; return false; } return true; });
+  if (on) { on.sketch = next; saveCanvas(); syncWires(true); }
+  else {
+    sketchEls = next;
+    if (sketchApi) sketchApi.updateScene({ elements: next });
+    await paintSketchSvg(next);
+    saveCanvas(); syncWires(true);
+  }
+  return { why: "", result: { removed } };
+}
+
+async function sketchShotAgent(spec, parent) {
+  const postShot = (payload) => api("/api/canvas/sketch-shot", { id: spec.id, ...payload }).catch(() => {});
+  const lib = await loadExcalidraw().catch(() => null);
+  if (!lib?.exportToBlob) return postShot({ error: "drawing export unavailable (restart Overlook to rebuild the Excalidraw bundle)" });
+  const on = hiddenOn(parent);
+  const panes = on?.panes || orchPanes;
+  const raw = on ? (on.sketch || []) : (sketchApi ? sketchApi.getSceneElements() : sketchEls);
+  const live = raw.filter((e) => !e.isDeleted);
+  if (!live.length) return postShot({ error: "nothing is drawn on the canvas" });
+  let exportEls = [...live];
+  if (spec.includeCards && lib.convertToExcalidrawElements) {
+    const cardSkels = [];
+    for (const p of panes) {
+      if (typeof p.x !== "number" || typeof p.w !== "number") continue;
+      cardSkels.push({ type: "rectangle", x: p.x, y: p.y, width: p.w, height: p.h, strokeColor: "#555a66", backgroundColor: "transparent", strokeStyle: "dashed", strokeWidth: 1, opacity: 45 });
+      cardSkels.push({ type: "text", x: p.x + 10, y: p.y + 8, text: `[${p.kind}] ${paneLabel(p)}`, fontSize: 14, strokeColor: "#868e96", opacity: 65 });
+    }
+    if (cardSkels.length) exportEls = [...lib.convertToExcalidrawElements(cardSkels, { regenerateIds: true }), ...live];
+  }
+  try {
+    const blob = await lib.exportToBlob({
+      elements: exportEls, files: null, mimeType: "image/png",
+      appState: { exportBackground: true, viewBackgroundColor: "#141416", exportWithDarkMode: true },
+      exportPadding: 24, maxWidthOrHeight: 1600,
+    });
+    const base64 = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result || "").split(",")[1] || "");
+      fr.onerror = () => rej(new Error("failed to encode PNG"));
+      fr.readAsDataURL(blob);
+    });
+    let width = 0, height = 0;
+    try { const bmp = await createImageBitmap(blob); width = bmp.width; height = bmp.height; bmp.close(); } catch {}
+    await postShot({ base64, width, height, elementCount: live.length });
+  } catch (e) {
+    await postShot({ error: String(e?.message || e).slice(0, 200) });
+  }
 }
 // Box b where it is, or moved down past every box it would touch (40px apart).
 function clearSpot(b, boxes) {
@@ -3448,12 +3632,31 @@ async function takeSpawns() {
       continue;
     }
     if (s.kind === "draw") {
-      sketchFromMermaid(s.text, parent).then((why) => spawnDone.push({ id: s.id, ...(why ? { why } : {}) }));
+      sketchFromAgent(s, parent).then((r) => spawnDone.push({ id: s.id, ...(r.why ? { why: r.why } : { result: r.result }) }));
       continue;
     }
-    const p = s.kind === "sticky" ? { kind: "sticky", id: String(++orchSeq), text: s.text, openedBy: s.parent }
-      : s.kind === "browser" ? { kind: "browser", id: `br${++orchSeq}`, url: s.url, openedBy: s.parent }
-      : { kind: "terminal", id: s.id, cwd: s.cwd, ...(s.kind === "agent" ? { run: newTuiRun(s.agent, s.prompt) } : { shell: prefShell || "" }) };
+    if (s.kind === "sketch-clear") {
+      sketchClearAgent(s, parent).then((r) => spawnDone.push({ id: s.id, ...(r.why ? { why: r.why } : { result: r.result }) }));
+      continue;
+    }
+    if (s.kind === "sketch-shot") {
+      sketchShotAgent(s, parent).finally(() => spawnDone.push({ id: s.id }));
+      continue;
+    }
+    if (s.kind === "connect") {
+      const links = on ? (on.links ||= []) : orchLinks;
+      const pairKey = (x, y) => [x, y].sort().join("|");
+      const exists = links.some((l) => pairKey(l.a, l.b) === pairKey(s.target, s.targetB));
+      if (!exists) {
+        links.push({ a: s.target, b: s.targetB });
+        if (!on) bornWires.add(`${s.target}>${s.targetB}`);
+      }
+      spawnDone.push({ id: s.id, result: { connected: true, a: s.target, b: s.targetB } });
+      continue;
+    }
+    const p = s.kind === "sticky" ? { kind: "sticky", id: String(++orchSeq), text: s.text, openedBy: s.parent, ...(s.name ? { name: s.name } : {}), ...(s.tone ? { tone: s.tone } : {}) }
+      : s.kind === "browser" ? { kind: "browser", id: `br${++orchSeq}`, url: s.url, openedBy: s.parent, ...(s.name ? { name: s.name } : {}), ...(s.width ? { w: s.width } : {}), ...(s.height ? { h: s.height } : {}) }
+      : { kind: "terminal", id: s.id, cwd: s.cwd, ...(s.name ? { name: s.name } : {}), ...(s.kind === "agent" ? { run: newTuiRun(s.agent, s.prompt) } : { shell: prefShell || "" }) };
     if (parent && typeof parent.x === "number") {
       ensurePaneRect(p);
       if (p.kind === "terminal") {
@@ -3467,10 +3670,10 @@ async function takeSpawns() {
     (on ? (on.links ||= []) : orchLinks).push({ a: paneKey(parent), b: paneKey(p) });
     if (!on) bornWires.add(`${paneKey(parent)}>${paneKey(p)}`);
     if (on && p.kind === "terminal") termStart(p);
-    spawnDone.push({ id: s.id });
+    spawnDone.push({ id: s.id, result: { id: p.id, key: paneKey(p), name: p.kind === "terminal" ? termName(p) : paneLabel(p) } });
   }
   orchActive = active;
-  saveCanvas(); orchSigs.clear(); agentsBody();
+  saveCanvas(); syncWires(true); orchSigs.clear(); agentsBody();
   setTimeout(() => wrote.forEach((k) => flashCard(k, "pane-wrote", 1600)), 60); // once the new text is painted
 }
 // Wires an agent just used to message another (from /api/pty handoffs, polled with the canvas) are drawn flowing.
