@@ -1,7 +1,7 @@
 // Agents Overlook can put to work on the vault. CLI agents (claude, agy, codex...) are spawned in the vault folder;
 // API agents (Anthropic, or any OpenAI-compatible endpoint) work through four tools jailed to the vault's notes.
 // Tasks persist to cache/tasks.json (last 50 tasks). On startup, unfinished tasks are marked ended.
-import { safeUrl, tabInfo, agentDo } from "./browser";
+import { safeUrl, normalizeUrl, tabInfo, agentDoRich, type BrowserExtra } from "./browser";
 import { findBin, findAppBundle, fgProcess, hasGhosttyTerminfo, IS_MAC } from "./platform";
 import { resolve, dirname, relative, isAbsolute, sep, join, basename } from "node:path";
 import { realpathSync, existsSync, statSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
@@ -33,7 +33,7 @@ const DEFAULTS: Agent[] = [
     models: [{ id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }, { id: "haiku", label: "Haiku" }],
     run: ["claude", "-p", "{prompt}", "--session-id", "{session}", "--model", "{model}", "--effort", "{effort}", "--permission-mode", "acceptEdits"],
     open: { Terminal: ["{terminal}", "claude", "--resume", "{session}"] }, tui: ["claude", "--model", "{model}", "--effort", "{effort}", "--session-id", "{session}", "{prompt}"],
-    canvas: ["--append-system-prompt", "{canvas}", "--settings", "{canvas-settings}"] },
+    canvas: ["--append-system-prompt", "{canvas}", "--settings", "{canvas-settings}", "--mcp-config", "{canvas-mcp}"] },
   { id: "agy", name: "Antigravity", process: "agy", efforts: EFFORTS, effort: "high",
     run: ["agy", "-p", "{prompt}", "--effort", "{effort}", "--mode", "accept-edits", "--output-format", "stream-json", "--print-timeout", "10m"],
     open: { Terminal: ["{terminal}", "agy", "--conversation", "{session}"], "Antigravity app": ["antigravity", "{cwd}"] }, tui: ["agy", "--log-file", "{log}", "-i", "{prompt}"] },
@@ -761,7 +761,7 @@ export function screenText(t: Pty, max = 60) {
 // A wire between two terminal cards on the canvas lets the programs in them talk, both ways: `overlook send <card> "…"`
 // types a message into the other pane (bracketed paste + Enter: it lands as a prompt), `overlook read <card>` shows its
 // screen. The canvas sends its wires; a caller proves which pane it is with the token in its environment.
-export const CANVAS_HINT = "You run in a terminal card on the Overlook canvas. Cards the user wired to yours can be reached with the `overlook` command: `overlook peers` lists them, `overlook send <card> \"message\"` types the message into that card as a prompt (to delegate, ask or hand off work), `overlook read <card>` shows what its screen shows. Messages from them reach you as prompts that start with [Message from …]. Keep them short and only when it helps the user's task. When the user asks you to orchestrate (split work across agents), `overlook spawn <agent> [--cwd dir] \"task\"` opens a new agent card wired to yours with a self-contained task (`overlook spawn` alone lists the agents; `shell` opens a plain terminal you can drive with send/read); it reports back to you by message when done, so wait for that instead of reading its screen. `overlook note \"text\"` puts a note card next to yours for the user. Whatever the user wires to your card (notes, terminals) is context for your work: it reaches you as a message starting with [Overlook: …], and `overlook context` prints it again. `overlook write <note> \"text\"` replaces a wired note's text (`--append` adds to it): use it to keep a shared plan, progress or decisions there. The user can sketch on the canvas: `overlook sketch` prints what's drawn (texts, shapes, arrows); `overlook draw` takes a Mermaid diagram (args or stdin) and draws it beside your card, when a picture explains better than text. `overlook browser open <url>` opens a browser card the user also sees (then read, shot, click, type, key), to check a web page or app. When you want the user to look at or try a page (a dev server, a test instance on another port, a preview), open it there with `overlook browser open <url>` instead of telling them to open the link themselves. When a task you were given is finished, end with `overlook done \"summary\"`: it reports to whoever gave it and folds your card. `overlook close <card>` closes a card you opened (an agent, a browser, a note by its name) once its work is in.";
+export const CANVAS_HINT = "You run in a terminal card on the Overlook canvas. Use the `overlook` MCP server tools directly (preferred — typed schemas, image support, no shell escaping) or the `overlook` CLI as fallback. Start with `canvas_list` (`overlook list`) to see your card, wired agents (and their live run/wait/done state), wired notes, wired browsers, and whether the canvas has an Excalidraw sketch. Agent comms: `agent_send` (single, batch, or raw keys), `agent_ask` (send and wait for reply), `agent_read`, `agent_spawn` (with optional name/cwd), `agent_connect` (wire two cards together), `agent_done` (report summary and fold your card), `card_close`. Notes: `note_create` (optional fixed name + color), `note_read`, `note_edit` (surgical replace), `note_write`, plus `vault_search`/`vault_read`. Browser: `browser_open` (opens a card the user also sees — always open dev servers/previews here instead of asking the user to click links), `browser_snapshot` (accessibility tree with @e1/@e2 refs — use before clicking/filling), `browser_interact` (click/fill/type/key/hover/select/scroll/back/forward/reload/wait/resize), `browser_read` (text/html/info/console/eval), `browser_screenshot` (returns the PNG directly). Excalidraw whiteboard: use `sketch_read` + `sketch_snapshot` (returns a PNG of the canvas drawing with card outlines so you can see hand-drawn strokes!) whenever the user sketched something, and use `sketch_draw` (Mermaid OR structured shapes/arrows/frames/card-annotations with a reusable `group` tag) + `sketch_clear` whenever a visual diagram, flow, or annotation around cards explains better than prose.";
 // claude also gets the wired notes through hooks: all of them when a conversation starts, resumes, is cleared or compacted
 // (its context lost them), then only new or changed ones with each prompt (nothing when none changed).
 const hook = (command: string) => [{ hooks: [{ type: "command", command, timeout: 5 }] }];
@@ -769,10 +769,12 @@ const hook = (command: string) => [{ hooks: [{ type: "command", command, timeout
 // the user's own status line.
 // refreshInterval: Claude Code redraws its status line only on activity; every 60 s too, so idle agents keep the usage panel current.
 export const CANVAS_SETTINGS = JSON.stringify({ hooks: { SessionStart: hook("overlook context --all"), UserPromptSubmit: hook("overlook context --new") }, statusLine: { type: "command", command: "overlook statusline", refreshInterval: 60 } });
+export const CANVAS_MCP = JSON.stringify({ mcpServers: { overlook: { command: "overlook", args: ["mcp"] } } });
 // Each open canvas (a browser: the desktop, the phone) sends its own wires, again every 30 s; what's allowed is the union
 // of the canvases heard from in the last 90 s, so two of them don't overwrite each other and a closed one fades out.
-type Ctx = { key: string; name: string; text?: string; path?: string; term?: string; browser?: string; url?: string };
-const canvases = new Map<string, { wires: Set<string>; names: Map<string, string>; ctx: Map<string, Ctx[]>; sketch: { text: string; terms: Set<string> }[]; parents: Map<string, string>; at: number }>(), sent = new Map<string, number[]>();
+type Ctx = { key: string; name: string; text?: string; path?: string; term?: string; browser?: string; url?: string; tone?: string };
+type SketchSync = { text: string; terms: Set<string>; count: number; freehand: number };
+const canvases = new Map<string, { wires: Set<string>; names: Map<string, string>; ctx: Map<string, Ctx[]>; sketch: SketchSync[]; parents: Map<string, string>; at: number }>(), sent = new Map<string, number[]>();
 export const handoffs: { from: string; to: string; at: number }[] = [];
 const pair = (a: string, b: string) => [a, b].sort().join("|");
 const live = () => [...canvases.values()].filter((c) => Date.now() - c.at < 90_000);
@@ -780,11 +782,14 @@ export function setWires(client: unknown, list: unknown, titles: unknown, ctx?: 
   if (typeof client !== "string" || !/^[\w-]{1,64}$/.test(client)) return false;
   // One sketch per named canvas, with the terminals on it: `overlook sketch` reads the caller's own canvas.
   const sketches = Array.isArray(sketch) ? sketch.filter((k) => typeof k?.text === "string" && Array.isArray(k.terms)).slice(0, 50) : [];
-  const c = { wires: new Set<string>(), names: new Map<string, string>(), ctx: new Map<string, Ctx[]>(), sketch: sketches.map((k) => ({ text: k.text.slice(0, 8000), terms: new Set<string>(k.terms.filter((x: unknown) => typeof x === "string")) })), parents: new Map<string, string>(), at: Date.now() };
+  const c = { wires: new Set<string>(), names: new Map<string, string>(), ctx: new Map<string, Ctx[]>(),
+    sketch: sketches.map((k) => ({ text: k.text.slice(0, 12000), terms: new Set<string>(k.terms.filter((x: unknown) => typeof x === "string")), count: Number(k.count) || 0, freehand: Number(k.freehand) || 0 })),
+    parents: new Map<string, string>(), at: Date.now() };
   if (ctx && typeof ctx === "object") for (const [id, items] of Object.entries(ctx)) if (Array.isArray(items))
-    c.ctx.set(id, items.filter((i) => typeof i?.key === "string").slice(0, 8).map((i) => ({ key: i.key.slice(0, 120), name: String(i.name ?? "").slice(0, 80),
+    c.ctx.set(id, items.filter((i) => typeof i?.key === "string").slice(0, 16).map((i) => ({ key: i.key.slice(0, 120), name: String(i.name ?? "").slice(0, 80),
+      ...(typeof i.tone === "string" && i.tone ? { tone: i.tone.slice(0, 20) } : {}),
       ...(typeof i.term === "string" ? { term: i.term } : typeof i.browser === "string" ? { browser: i.browser.slice(0, 80), url: safeUrl(i.url) }
-        : typeof i.path === "string" ? { path: i.path } : { text: String(i.text ?? "").slice(0, 8000) }) })));
+        : typeof i.path === "string" ? { path: i.path } : { text: String(i.text ?? "").slice(0, 12000) }) })));
   if (Array.isArray(list)) for (const w of list) if (Array.isArray(w) && typeof w[0] === "string" && typeof w[1] === "string") c.wires.add(pair(w[0], w[1]));
   if (titles && typeof titles === "object") for (const [k, v] of Object.entries(titles)) if (typeof v === "string") c.names.set(k, v.slice(0, 80));
   if (parents && typeof parents === "object") for (const [k, v] of Object.entries(parents)) if (typeof v === "string") c.parents.set(k, v);
@@ -796,18 +801,58 @@ const nameOf = (t: Pty) => live().map((c) => c.names.get(t.id)).find(Boolean) ||
 const parentOf = (id: string) => kids.get(id) ?? live().map((c) => c.parents.get(id)).find(Boolean);
 const callerOf = (from: unknown, token: unknown) => { const t = typeof from === "string" ? ptys.get(from) : undefined; return t && typeof token === "string" && token === t.token ? t : null; };
 const peersOf = (me: Pty) => { const ws = live(); return [...ptys.values()].filter((p) => p !== me && ws.some((c) => c.wires.has(pair(me.id, p.id)))); };
+// Pending `overlook ask` callers waiting for a direct reply from `target -> caller`.
+const askWaiters = new Map<string, Set<(msg: string) => void>>();
+function notifyAskWaiters(fromId: string, toId: string, msg: string) {
+  const k = `${fromId}>${toId}`, set = askWaiters.get(k);
+  if (!set?.size) return;
+  for (const fn of [...set]) fn(msg);
+  askWaiters.delete(k);
+}
 // A card by id, or by a part of its name that only one wired card has (a message must not land on a guess).
 function findPeer(me: Pty, to: string): Pty | string {
-  if (!to.trim()) return "say which card (overlook peers lists them)";
+  if (!to.trim()) return "say which card (overlook list / overlook peers lists them)";
   const ps = peersOf(me), q = to.toLowerCase(), byId = ps.find((p) => p.id === to);
   if (byId) return byId;
   const hits = ps.filter((p) => nameOf(p).toLowerCase().includes(q));
   return hits.length === 1 ? hits[0] : hits.length ? `"${to}" matches ${hits.length} cards (${hits.map((p) => `${p.id} = ${nameOf(p)}`).join(", ")}): use the card id`
-    : `no card wired to this one matches "${to}" (overlook peers lists them)`;
+    : `no card wired to this one matches "${to}" (overlook list / overlook peers lists them)`;
+}
+function sketchOf(id: string) {
+  const hits = live().flatMap((c) => c.sketch.filter((k) => k.terms.has(id)));
+  const text = hits.map((k) => k.text).filter(Boolean).join("\n\n");
+  const count = hits.reduce((a, k) => a + k.count, 0);
+  const freehand = hits.reduce((a, k) => a + k.freehand, 0);
+  return { text, count, freehand, hasSketch: !!text || count > 0 };
 }
 export function ptyPeers(from: unknown, token: unknown) {
   const me = callerOf(from, token);
   return me ? peersOf(me).map((p) => ({ id: p.id, name: nameOf(p), running: p.code === undefined })) : "unknown pane or token";
+}
+export function ptyList(from: unknown, token: unknown, stateOf?: (t: Pty) => string) {
+  const me = callerOf(from, token);
+  if (!me) return "unknown pane or token";
+  const items = itemsOf(me.id);
+  const peers = peersOf(me).map((p) => ({
+    id: p.id, name: nameOf(p), running: p.code === undefined,
+    state: p.code !== undefined ? "stopped" : (stateOf?.(p) || (atPrompt(p) ? "idle" : "run")),
+    agent: p.code === undefined ? fgName(p) : "",
+    cwd: p.cwd,
+    relation: parentOf(p.id) === me.id ? "child" : parentOf(me.id) === p.id ? "parent" : "peer",
+  }));
+  const notes = items.filter((i) => i.term === undefined && i.browser === undefined).map((i) => ({
+    key: i.key, name: i.name, kind: i.path ? "vault" : "sticky",
+    ...(i.path ? { path: i.path } : {}),
+    ...(i.tone ? { color: i.tone } : {}),
+  }));
+  const browsers = items.filter((i) => i.browser !== undefined).map((i) => {
+    const info = tabInfo(i.browser!);
+    return { id: i.browser!, name: i.name, url: info?.url || i.url || "", title: info?.title || "" };
+  });
+  return {
+    me: { id: me.id, name: nameOf(me), cwd: me.cwd, parent: parentOf(me.id) || "" },
+    peers, notes, browsers, sketch: sketchOf(me.id),
+  };
 }
 export function ptyRead(from: unknown, token: unknown, to: unknown, max = 60) {
   const me = callerOf(from, token);
@@ -815,19 +860,37 @@ export function ptyRead(from: unknown, token: unknown, to: unknown, max = 60) {
   const p = findPeer(me, String(to ?? ""));
   return typeof p === "string" ? p : { id: p.id, name: nameOf(p), text: screenText(p, Math.min(400, Math.max(5, max))) };
 }
-export function ptySend(from: unknown, token: unknown, to: unknown, text: unknown): true | string {
+// Decodes escape sequences for raw terminal input (\n -> Enter, \t, \e, \xNN e.g. \x03 Ctrl-C).
+export function decodeRawEscapes(raw: string): string {
+  return raw.replace(/\\(n|r|t|e|\\|x[0-9a-fA-F]{2})/g, (_, s: string) =>
+    s === "n" ? "\r" : s === "r" ? "\r" : s === "t" ? "\t" : s === "e" ? "\x1b" : s === "\\" ? "\\" : String.fromCharCode(parseInt(s.slice(1), 16)));
+}
+export function ptySend(from: unknown, token: unknown, to: unknown, text: unknown, opts: { raw?: boolean } = {}): true | string {
   const me = callerOf(from, token);
   if (!me) return "unknown pane or token";
   const p = findPeer(me, String(to ?? ""));
   if (typeof p === "string") return p;
   if (p.code !== undefined) return `${nameOf(p)} is not running`;
+  const now = Date.now();
+  if (opts.raw) {
+    const raw = decodeRawEscapes(String(text ?? "").slice(0, 4000));
+    if (!raw) return "empty raw input";
+    const k = `${me.id}>${p.id}`, recent = (sent.get(k) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= 20) return "rate limit: 20 raw inputs a minute to one card";
+    sent.set(k, [...recent, now]);
+    p.proc.terminal?.write(raw);
+    handoffs.push({ from: me.id, to: p.id, at: now });
+    if (handoffs.length > 50) handoffs.shift();
+    return true;
+  }
   // Plain text only: control characters (escape sequences, Ctrl-C, a carriage return that would submit early) are dropped.
   const clean = String(text ?? "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim().slice(0, 8000);
   if (!clean) return "empty message";
   // Two agents could answer each other forever: at most 6 messages a minute from one card to another.
-  const k = `${me.id}>${p.id}`, now = Date.now(), recent = (sent.get(k) ?? []).filter((t) => now - t < 60_000);
+  const k = `${me.id}>${p.id}`, recent = (sent.get(k) ?? []).filter((t) => now - t < 60_000);
   if (recent.length >= 6) return "rate limit: 6 messages a minute to one card; wait or ask the user";
   sent.set(k, [...recent, now]);
+  notifyAskWaiters(me.id, p.id, clean);
   // To an agent, a message says who sent it and how to answer; to a shell at its prompt it is a command line, so it
   // goes alone (a header there would be a failed command in the user's history).
   const msg = atPrompt(p) ? clean : `[Message from "${nameOf(me)}" (card ${me.id}) on the Overlook canvas; reply with: overlook send ${me.id} "..."]\n${clean}`;
@@ -839,6 +902,70 @@ export function ptySend(from: unknown, token: unknown, to: unknown, text: unknow
   if (handoffs.length > 50) handoffs.shift();
   p.doneAt = undefined; // a message is new work
   return true;
+}
+export function ptySendBatch(from: unknown, token: unknown, messages: unknown, raw = false) {
+  const me = callerOf(from, token);
+  if (!me) return "unknown pane or token";
+  if (!messages || typeof messages !== "object" || Array.isArray(messages)) return "batch requires an object mapping card -> message";
+  const entries = Object.entries(messages as Record<string, unknown>).slice(0, 12);
+  if (!entries.length) return "batch is empty";
+  return {
+    results: entries.map(([to, text]) => {
+      const r = ptySend(from, token, to, text, { raw });
+      return r === true ? { to, ok: true } : { to, ok: false, error: r };
+    }),
+  };
+}
+// `overlook ask <card> <prompt>`: sends a prompt and waits until the peer replies (via overlook send/done) or finishes
+// its command (for shells), up to timeoutSec.
+export async function ptyAsk(from: unknown, token: unknown, to: unknown, text: unknown, timeoutSec = 90) {
+  const me = callerOf(from, token);
+  if (!me) return "unknown pane or token";
+  const p = findPeer(me, String(to ?? ""));
+  if (typeof p === "string") return p;
+  if (p.code !== undefined) return `${nameOf(p)} is not running`;
+  const isShell = atPrompt(p);
+  const waitMs = Math.min(600_000, Math.max(2_000, (Number(timeoutSec) || 90) * 1000));
+  const waitKey = `${p.id}>${me.id}`;
+  let resolveReply: ((msg: string) => void) | null = null;
+  const replyPromise = new Promise<string>((res) => { resolveReply = res; });
+  const set = askWaiters.get(waitKey) ?? new Set();
+  const fn = (m: string) => resolveReply?.(m);
+  set.add(fn);
+  askWaiters.set(waitKey, set);
+  const beforeLen = p.tail.length;
+  const sentRes = ptySend(from, token, p.id, text);
+  if (sentRes !== true) {
+    set.delete(fn);
+    return sentRes;
+  }
+  const start = Date.now();
+  try {
+    return await new Promise<any>((finish) => {
+      let settled = false;
+      const cleanup = (out: any) => {
+        if (settled) return;
+        settled = true;
+        clearInterval(poll);
+        clearTimeout(timer);
+        set.delete(fn);
+        finish(out);
+      };
+      replyPromise.then((reply) => cleanup({ replied: true, from: p.id, name: nameOf(p), reply }));
+      const poll = setInterval(() => {
+        if (p.code !== undefined) return cleanup({ replied: false, exited: true, from: p.id, name: nameOf(p), screen: screenText(p, 60) });
+        if (isShell && Date.now() - start > 900 && p.tail.length > beforeLen && atPrompt(p)) {
+          return cleanup({ replied: true, from: p.id, name: nameOf(p), screen: screenText(p, 60) });
+        }
+      }, 400);
+      const timer = setTimeout(() => cleanup({
+        replied: false, timedOut: true, from: p.id, name: nameOf(p), screen: screenText(p, 60),
+        hint: "Target has not replied yet; do not re-send blindly — call agent_read / overlook read to check progress.",
+      }), waitMs);
+    });
+  } finally {
+    set.delete(fn);
+  }
 }
 // `overlook done "summary"`: the agent's task is finished. The summary goes to the card that gave the task (if it did),
 // and the canvas folds this card; it closes by itself after a while untouched (app.js), still reopenable.
@@ -865,8 +992,40 @@ export async function ptyClose(from: unknown, token: unknown, to: unknown) {
   }
   const now = Date.now(), s: Spawn = { id: `c_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "close", target: id, at: now, done: () => {} };
   spawns.push(s);
-  const why = await new Promise<string | null>((res) => { s.done = res; setTimeout(() => res(null), SPAWN_WAIT); });
-  return why === null ? { text: "queued: it closes when the Overlook canvas shows it" } : why ? why : { text: "closed" };
+  const res = await waitSpawn(s);
+  return res === null ? { text: "queued: it closes when the Overlook canvas shows it" } : res.why ? res.why : { text: "closed" };
+}
+// Resolves any card in the caller's reachable tree (itself, wired peers, wired notes, wired browsers, or its children)
+// into its canvas pane key (`terminal:id`, `sticky:id`, `note:path`, `browser:id`).
+function resolveCardKey(me: Pty, ref: string): string | null {
+  const q = ref.trim(), ql = q.toLowerCase();
+  if (!q) return null;
+  if (q === "me" || q === "self" || q === me.id || q === `terminal:${me.id}` || nameOf(me).toLowerCase() === ql) return `terminal:${me.id}`;
+  if (/^(terminal|sticky|note|browser):/.test(q)) {
+    const ok = q === `terminal:${me.id}` || itemsOf(me.id).some((i) => i.key === q) || peersOf(me).some((p) => `terminal:${p.id}` === q) || kids.get(q.slice(9)) === me.id;
+    return ok ? q : null;
+  }
+  const peer = peersOf(me).find((p) => p.id === q || nameOf(p).toLowerCase().includes(ql));
+  if (peer) return `terminal:${peer.id}`;
+  const child = [...kids].find(([k, p]) => p === me.id && k === q)?.[0];
+  if (child) return `terminal:${child}`;
+  const br = itemsOf(me.id).find((i) => i.browser !== undefined && (i.browser === q || i.name.toLowerCase().includes(ql)));
+  if (br) return br.key;
+  const note = wiredNotes(me.id, q);
+  if (note.length === 1) return note[0].key;
+  return null;
+}
+export async function ptyConnect(from: unknown, token: unknown, a: unknown, b: unknown) {
+  const me = callerOf(from, token);
+  if (!me) return "unknown pane or token";
+  const keyA = resolveCardKey(me, String(a ?? "")), keyB = resolveCardKey(me, String(b ?? ""));
+  if (!keyA) return `cannot resolve "${a}" among your reachable cards (check canvas_list / overlook list)`;
+  if (!keyB) return `cannot resolve "${b}" among your reachable cards (check canvas_list / overlook list)`;
+  if (keyA === keyB) return "cannot connect a card to itself";
+  const now = Date.now(), s: Spawn = { id: `x_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "connect", target: keyA, targetB: keyB, at: now, done: () => {} };
+  spawns.push(s);
+  const res = await waitSpawn(s);
+  return res === null ? { queued: true, a: keyA, b: keyB } : res.why ? res.why : { connected: true, a: keyA, b: keyB };
 }
 // Whatever the user wires to a pane is context for the agent in it: sticky notes, vault notes, other terminals. It reaches
 // any agent right away: the server types it in as a message once the agent is the pane's foreground program and the
@@ -892,7 +1051,7 @@ const agentNames = () => new Set(loadAgents(import.meta.dir).map((a) => a.proces
 async function itemText(i: Ctx) {
   if (i.browser !== undefined) {
     const now = tabInfo(i.browser), at = now?.url || i.url;
-    return `A browser you can drive${at ? ` (now at ${at})` : ""}: overlook browser open <url> | read (the page's text) | shot (a screenshot file to look at) | click <css | text=… | x,y> | type <text> | key <Enter|Tab|…>. The user sees the same page.`;
+    return `A browser you can drive${at ? ` (now at ${at})` : ""}: use MCP browser_snapshot / browser_interact / browser_read / browser_screenshot (or overlook browser open|snapshot|read|shot|click|fill|type|key|scroll|console|eval). The user sees the same page.`;
   }
   if (i.term !== undefined) {
     const p = ptys.get(i.term);
@@ -920,6 +1079,18 @@ async function give(id: string, fresh: boolean, only?: Set<string>) {
     seen.set(i.key, stamp(i, text));
     handoffs.push({ from: i.key, to: id, at: now });
     out.push({ head: heading(i), text, name: i.name, ...(i.path ? { path: i.path } : {}) });
+  }
+  // Include canvas Excalidraw sketch automatically when present (and changed for fresh=true).
+  if (!only || only.has("__sketch__")) {
+    const sk = sketchOf(id);
+    if (sk.text) {
+      const h = Bun.hash(sk.text);
+      if (!fresh || seen.get("__sketch__") !== h) {
+        seen.set("__sketch__", h);
+        const hint = sk.freehand > 0 ? "\n\n(The canvas has hand-drawn strokes — call `sketch_snapshot` or `overlook sketch shot` to visually see what was drawn.)" : "";
+        out.push({ head: "### Canvas Sketch (Excalidraw)", text: sk.text + hint, name: "Canvas Sketch" });
+      }
+    }
   }
   handoffs.splice(0, Math.max(0, handoffs.length - 50));
   return out;
@@ -960,55 +1131,139 @@ function typeIn(p: Pty, msg: string) {
 }
 // An agent writes into a note wired to its card: a vault note's file directly, a sticky through the canvas showing it
 // (like a spawn). The writer has then seen what it wrote; other agents wired to that note get the new text.
-// The sketch layer, for any canvas agent: what the caller's own canvas says (overlook sketch), and Mermaid drawn onto it
-// beside the caller's card (overlook draw; the canvas showing that card converts it).
+// The sketch layer, for any canvas agent: what the caller's own canvas says (overlook sketch), Mermaid or declarative
+// Excalidraw shapes drawn onto it (overlook draw / sketch_draw), visual PNG snapshot (sketch_snapshot), and clear/delete.
+const SKETCH_TYPES = new Set(["rect", "ellipse", "diamond", "text", "arrow", "frame"]);
 export function ptySketch(from: unknown, token: unknown) {
   const me = callerOf(from, token);
   if (!me) return "unknown pane or token";
-  return { text: live().flatMap((c) => c.sketch.filter((k) => k.terms.has(me.id)).map((k) => k.text)).join("\n\n") };
+  return sketchOf(me.id);
 }
-export async function ptyDraw(from: unknown, token: unknown, mermaid: unknown) {
+export async function ptyDraw(from: unknown, token: unknown, payload: unknown) {
   const me = callerOf(from, token);
   if (!me) return "unknown pane or token";
-  const text = String(mermaid ?? "").trim().slice(0, 8000);
-  if (!text) return "empty diagram: pass Mermaid, e.g. flowchart LR; A[API] --> B[Queue]";
+  const obj = typeof payload === "string" ? { mermaid: payload } : (payload && typeof payload === "object" ? payload as any : {});
+  const text = String(obj.mermaid ?? obj.text ?? "").trim().slice(0, 8000);
+  const rawEls = Array.isArray(obj.elements) ? obj.elements.slice(0, 100) : [];
+  const elements = rawEls.filter((e: any) => e && typeof e === "object" && SKETCH_TYPES.has(String(e.type)));
+  if (!text && !elements.length) return "empty diagram: pass Mermaid (e.g. flowchart LR; A[API] --> B[Queue]) or elements[]";
+  const group = typeof obj.group === "string" ? obj.group.trim().slice(0, 60) : "";
+  const replace = !!obj.replace;
   const k = `${me.id}>draw`, now = Date.now(), recent = (sent.get(k) ?? []).filter((x) => now - x < 60_000);
   if (recent.length >= 10) return "rate limit: 10 drawings a minute";
   sent.set(k, [...recent, now]);
-  const s: Spawn = { id: `d_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "draw", text, at: now, done: () => {} };
+  const s: Spawn = { id: `d_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "draw", text, elements: elements.length ? elements : undefined, group: group || undefined, replace, at: now, done: () => {} };
   spawns.push(s);
-  const why = await new Promise<string | null>((res) => { s.done = res; setTimeout(() => res(null), SPAWN_WAIT); });
-  if (why === null) return { queued: true };
-  return why ? why : { queued: false };
+  const res = await waitSpawn(s);
+  if (res === null) return { queued: true };
+  return res.why ? res.why : { queued: false, ...(res.result && typeof res.result === "object" ? res.result : {}) };
 }
-// `overlook browser …`: drives the browser card wired to the caller. With none, `open` puts one on the canvas, wired.
-export async function ptyBrowser(from: unknown, token: unknown, cmd: unknown, arg: unknown) {
+export async function ptySketchClear(from: unknown, token: unknown, opts: { ids?: unknown; group?: unknown; mine?: unknown; all?: unknown } = {}) {
   const me = callerOf(from, token);
   if (!me) return "unknown pane or token";
-  const c = String(cmd ?? ""), a = String(arg ?? "").trim().slice(0, 20_000), card = itemsOf(me.id).find((i) => i.browser !== undefined);
-  if (!card) {
-    if (c !== "open") return "no browser card is wired to this one: `overlook browser open <url>` puts one on the canvas";
-    const url = safeUrl(/^[\w.-]+\.[a-z]{2,}(\/|$)|^localhost(:|\/|$)/i.test(a) ? `${a.startsWith("localhost") ? "http" : "https"}://${a}` : a);
-    if (!url) return "open takes an http(s) address";
-    const now = Date.now(), s: Spawn = { id: `b_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "browser", url, at: now, done: () => {} };
-    spawns.push(s);
-    const why = await new Promise<string | null>((res) => { s.done = res; setTimeout(() => res(null), SPAWN_WAIT); });
-    return why === null ? { text: "queued: the browser opens when the Overlook canvas shows this card" } : why ? why : { text: `opened a browser card at ${url}, wired to this card` };
-  }
-  try { return { text: await agentDo(card.browser!, card.url || "about:blank", c, a) }; }
-  catch (e: any) { return String(e?.message || e); }
+  const ids = Array.isArray(opts.ids) ? opts.ids.filter((x): x is string => typeof x === "string" && x.length <= 80).slice(0, 200) : undefined;
+  const group = typeof opts.group === "string" ? opts.group.trim().slice(0, 60) : undefined;
+  const mine = opts.mine === true || (!ids?.length && !group && !opts.all);
+  const all = opts.all === true;
+  const now = Date.now(), s: Spawn = { id: `sc_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "sketch-clear", ids, group, mine, all, at: now, done: () => {} };
+  spawns.push(s);
+  const res = await waitSpawn(s);
+  if (res === null) return { queued: true };
+  return res.why ? res.why : { queued: false, ...(res.result && typeof res.result === "object" ? res.result : { removed: 0 }) };
 }
-// The notes wired to a card that `to` names: by key, or a piece of the name or vault path (overlook write / close).
+// Pending sketch PNG snapshots rendered by the open canvas and posted back to /api/canvas/sketch-shot.
+const sketchShots = new Map<string, (r: { base64?: string; width?: number; height?: number; elementCount?: number; error?: string }) => void>();
+export function resolveSketchShot(id: unknown, payload: any) {
+  if (typeof id !== "string") return false;
+  const fn = sketchShots.get(id);
+  if (!fn) return false;
+  sketchShots.delete(id);
+  fn({
+    base64: typeof payload?.base64 === "string" ? payload.base64.slice(0, 12_000_000) : undefined,
+    width: Number(payload?.width) || 0,
+    height: Number(payload?.height) || 0,
+    elementCount: Number(payload?.elementCount) || 0,
+    error: typeof payload?.error === "string" ? payload.error.slice(0, 300) : undefined,
+  });
+  return true;
+}
+export async function ptySketchShot(from: unknown, token: unknown, includeCards = true) {
+  const me = callerOf(from, token);
+  if (!me) return "unknown pane or token";
+  const now = Date.now(), id = `ss_${now}_${Math.random().toString(36).slice(2, 6)}`;
+  const shotP = new Promise<{ base64?: string; width?: number; height?: number; elementCount?: number; error?: string } | null>((res) => {
+    sketchShots.set(id, res);
+    setTimeout(() => { if (sketchShots.delete(id)) res(null); }, SPAWN_WAIT + 4000);
+  });
+  const s: Spawn = { id, parent: me.id, kind: "sketch-shot", includeCards: !!includeCards, at: now, done: () => {} };
+  spawns.push(s);
+  const res = await shotP;
+  if (!res) return "the canvas did not respond in time (make sure the Overlook canvas is open)";
+  if (res.error) return res.error;
+  if (!res.base64) return "nothing is drawn on the canvas";
+  const dir = `${import.meta.dir}/cache/shots`;
+  mkdirSync(dir, { recursive: true });
+  const path = `${dir}/sketch-${now}.png`;
+  await Bun.write(path, Buffer.from(res.base64, "base64"));
+  return { path, base64: res.base64, mimeType: "image/png", width: res.width || 0, height: res.height || 0, elementCount: res.elementCount || 0 };
+}
+// `overlook browser …`: drives a browser card wired to the caller. With none (or newCard=true), `open` puts one on the canvas, wired.
+export async function ptyBrowser(from: unknown, token: unknown, cmd: unknown, arg: unknown, opts: { card?: string; newCard?: boolean; name?: string } & BrowserExtra = {}) {
+  const me = callerOf(from, token);
+  if (!me) return "unknown pane or token";
+  const c = String(cmd ?? ""), a = String(arg ?? "").trim().slice(0, 20_000);
+  const browsers = itemsOf(me.id).filter((i) => i.browser !== undefined);
+  let card = browsers[0];
+  if (opts.card) {
+    const q = opts.card.trim().toLowerCase();
+    const hit = browsers.find((i) => i.browser === opts.card || i.name.toLowerCase().includes(q));
+    if (!hit) return `no wired browser card matches "${opts.card}" (wired: ${browsers.map((b) => `${b.browser} = ${b.name}`).join(", ") || "none"})`;
+    card = hit;
+  }
+  if (!card || (c === "open" && opts.newCard)) {
+    if (c !== "open") return "no browser card is wired to this one: `overlook browser open <url>` puts one on the canvas";
+    const url = normalizeUrl(a);
+    if (!url) return "open takes an http(s) address";
+    const now = Date.now(), s: Spawn = {
+      id: `b_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "browser", url,
+      name: typeof opts.name === "string" ? opts.name.trim().slice(0, 80) : undefined,
+      width: Number(opts.width) || undefined, height: Number(opts.height) || undefined,
+      at: now, done: () => {},
+    };
+    spawns.push(s);
+    const res = await waitSpawn(s);
+    const cid = res?.result?.id || "";
+    return res === null ? { text: "queued: the browser opens when the Overlook canvas shows this card" }
+      : res.why ? res.why : { text: `opened browser card${cid ? ` ${cid}` : ""} at ${url}, wired to this card`, card: cid };
+  }
+  try {
+    const out = await agentDoRich(card.browser!, card.url || "about:blank", c, a, opts);
+    return { ...out, card: card.browser! };
+  } catch (e: any) { return String(e?.message || e); }
+}
+// The notes wired to a card that `to` names: by key, or a piece of the name or vault path (overlook write / edit / read / close).
 const wiredNotes = (id: string, to: unknown) => {
   const q = String(to ?? "").toLowerCase();
   return q ? itemsOf(id).filter((i) => i.term === undefined && i.browser === undefined && (i.key === to || i.name.toLowerCase().includes(q) || i.path?.toLowerCase().includes(q))) : [];
 };
+export async function ptyNoteRead(from: unknown, token: unknown, to: unknown, startLine = 1, maxLines = 200) {
+  const me = callerOf(from, token);
+  if (!me) return "unknown pane or token";
+  const hits = wiredNotes(me.id, to);
+  if (hits.length !== 1) return hits.length ? `"${to}" matches ${hits.length} notes: ${hits.map((i) => i.name).join(", ")}` : `no note wired to this card matches "${to}" (canvas_list / overlook list lists them)`;
+  const n = hits[0], full = await itemText(n), lines = full ? full.split("\n") : [];
+  const start = Math.max(1, Math.floor(Number(startLine) || 1));
+  const limit = Math.min(500, Math.max(1, Math.floor(Number(maxLines) || 200)));
+  const slice = lines.slice(start - 1, start - 1 + limit);
+  const numbered = slice.map((l, idx) => `${start + idx}: ${l}`).join("\n");
+  return { key: n.key, name: n.name, kind: n.path ? "vault" : "sticky", ...(n.path ? { path: n.path } : {}), totalLines: lines.length, startLine: start, text: full, numbered };
+}
 export async function ptyWrite(from: unknown, token: unknown, to: unknown, text: unknown, append: boolean) {
   const me = callerOf(from, token);
   if (!me) return "unknown pane or token";
   const hits = wiredNotes(me.id, to);
   if (hits.length !== 1) return hits.length ? `"${to}" matches ${hits.length} notes: ${hits.map((i) => i.name).join(", ")}` : `no note wired to this card matches "${to}" (overlook context lists them)`;
-  const n = hits[0], add = String(text ?? "").slice(0, 8000);
+  const n = hits[0], add = String(text ?? "").slice(0, 12_000);
   if (!add.trim()) return "empty text";
   const k = `${me.id}>write`, now = Date.now(), recent = (sent.get(k) ?? []).filter((x) => now - x < 60_000);
   if (recent.length >= 20) return "rate limit: 20 writes a minute";
@@ -1021,28 +1276,70 @@ export async function ptyWrite(from: unknown, token: unknown, to: unknown, text:
   } else {
     const s: Spawn = { id: `w_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "write", target: n.key, text: next, at: now, done: () => {} };
     spawns.push(s);
-    const why = await new Promise<string | null>((res) => { s.done = res; setTimeout(() => res(null), SPAWN_WAIT); });
-    if (why === null) return "queued: it's written when the Overlook canvas shows this card";
-    if (why) return why;
+    const res = await waitSpawn(s);
+    if (res === null) return "queued: it's written when the Overlook canvas shows this card";
+    if (res.why) return res.why;
   }
   (seenCtx.get(me.id) ?? seenCtx.set(me.id, new Map()).get(me.id)!).set(n.key, Bun.hash(next.trim()));
-  return { name: n.name };
+  return { name: n.name, key: n.key };
+}
+export async function ptyNoteEdit(from: unknown, token: unknown, to: unknown, oldText: unknown, newText: unknown, replaceAll = false) {
+  const me = callerOf(from, token);
+  if (!me) return "unknown pane or token";
+  const hits = wiredNotes(me.id, to);
+  if (hits.length !== 1) return hits.length ? `"${to}" matches ${hits.length} notes: ${hits.map((i) => i.name).join(", ")}` : `no note wired to this card matches "${to}" (canvas_list / overlook list lists them)`;
+  const n = hits[0], find = String(oldText ?? ""), rep = String(newText ?? "");
+  if (!find) return "old_text cannot be empty";
+  const old = await itemText(n);
+  const parts = old.split(find), count = parts.length - 1;
+  if (count === 0) return `old_text not found in note "${n.name}"`;
+  if (count > 1 && !replaceAll) return `old_text matched ${count} times in "${n.name}"; pass more surrounding text or replace_all: true`;
+  const next = (replaceAll ? parts.join(rep) : old.replace(find, rep)).slice(0, 12_000);
+  const k = `${me.id}>write`, now = Date.now(), recent = (sent.get(k) ?? []).filter((x) => now - x < 60_000);
+  if (recent.length >= 20) return "rate limit: 20 writes a minute";
+  sent.set(k, [...recent, now]);
+  if (n.path !== undefined) {
+    const f = vaultFile(n.path);
+    if (!f) return `${n.path} is not a note in the vault`;
+    await Bun.write(f, next.endsWith("\n") ? next : next + "\n");
+  } else {
+    const s: Spawn = { id: `w_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "write", target: n.key, text: next, at: now, done: () => {} };
+    spawns.push(s);
+    const res = await waitSpawn(s);
+    if (res === null) return "queued: it's written when the Overlook canvas shows this card";
+    if (res.why) return res.why;
+  }
+  (seenCtx.get(me.id) ?? seenCtx.set(me.id, new Map()).get(me.id)!).set(n.key, Bun.hash(next.trim()));
+  return { name: n.name, key: n.key, replacements: replaceAll ? count : 1 };
 }
 // Spawning (the maestro): an agent in a card opens new cards wired to its own (`overlook spawn` / `overlook note`). The
 // cards live in the browser, so a request waits here until the canvas showing the caller takes it (it polls every 2 s),
 // adds the card and the wire, and says how it went on its next poll; the caller hears back within MAX_WAIT or is told
 // it's queued. An opened agent reports to its maestro by message (push), so the maestro needn't poll its screen.
-type Spawn = { id: string; parent: string; kind: "agent" | "shell" | "sticky" | "write" | "draw" | "browser" | "close"; url?: string; agent?: string; cwd?: string; prompt?: string; text?: string; target?: string; at: number; taken?: boolean; done: (why: string | null) => void };
+type SpawnDone = { why: string; result?: any };
+type Spawn = {
+  id: string; parent: string;
+  kind: "agent" | "shell" | "sticky" | "write" | "draw" | "sketch-clear" | "sketch-shot" | "browser" | "close" | "connect";
+  url?: string; agent?: string; cwd?: string; prompt?: string; text?: string; target?: string; targetB?: string;
+  name?: string; tone?: string; width?: number; height?: number;
+  elements?: any[]; group?: string; replace?: boolean; ids?: string[]; mine?: boolean; all?: boolean; includeCards?: boolean;
+  at: number; taken?: boolean; done: (r: SpawnDone | null) => void;
+};
 const spawns: Spawn[] = [], kids = new Map<string, string>(); // opened card -> the card that opened it
 const MAX_KIDS = 6, SPAWN_WAIT = 8000;
+const waitSpawn = (s: Spawn) => new Promise<SpawnDone | null>((res) => { s.done = res; setTimeout(() => res(null), SPAWN_WAIT); });
+const VALID_TONES = new Set(["", "sand", "yellow", "green", "blue", "violet", "rose"]);
 const kidsOf = (id: string) => [...kids].filter(([k, p]) => p === id && ptys.get(k)?.code === undefined).length + spawns.filter((s) => s.parent === id && (s.kind === "agent" || s.kind === "shell")).length;
-export async function ptySpawn(from: unknown, token: unknown, b: any, agents: string[]): Promise<{ id: string; queued?: boolean } | string> {
+export async function ptySpawn(from: unknown, token: unknown, b: any, agents: string[]): Promise<{ id: string; key?: string; name?: string; queued?: boolean } | string> {
   const me = callerOf(from, token);
   if (!me) return "unknown pane or token";
   // ponytail: one level only; depth if needed.
-  if (parentOf(me.id)) return "a card opened by another card can't open cards: ask the one that opened you";
+  if (parentOf(me.id) && b.note === undefined) return "a card opened by another card can't open cards: ask the one that opened you";
   const kind = b.note !== undefined ? "sticky" : b.agent === "shell" ? "shell" : "agent";
-  const text = String(b.note ?? "").trim().slice(0, 4000), prompt = String(b.prompt ?? "").trim().slice(0, 8000), cwd = String(b.cwd ?? "") || me.cwd;
+  const text = String(b.note ?? "").trim().slice(0, 8000), prompt = String(b.prompt ?? "").trim().slice(0, 8000), cwd = String(b.cwd ?? "") || me.cwd;
+  const name = typeof b.name === "string" ? b.name.trim().slice(0, 80) : "";
+  const rawTone = String(b.color ?? b.tone ?? "").trim().toLowerCase();
+  const tone = VALID_TONES.has(rawTone) ? (rawTone === "sand" ? "" : rawTone) : "";
   if (kind === "sticky" && !text) return "empty note";
   if (kind === "agent" && !agents.includes(b.agent)) return `say which agent: ${[...agents, "shell"].join(", ")}`;
   if (kind !== "sticky") {
@@ -1053,12 +1350,15 @@ export async function ptySpawn(from: unknown, token: unknown, b: any, agents: st
   if (recent.length >= 10) return "rate limit: 10 new cards a minute";
   sent.set(k, [...recent, now]);
   // The opened agent learns who gave it the task and how to answer, like a message does (see ptySend).
-  const task = kind === "agent" && prompt ? `[Task from "${nameOf(me)}" (card ${me.id}) on the Overlook canvas. When you finish, report in a few lines with: overlook done "..." (it reaches that card and folds yours); if you get stuck, ask with: overlook send ${me.id} "..."]\n${prompt}` : "";
+  const task = kind === "agent" && prompt ? `[Task from "${nameOf(me)}" (card ${me.id}) on the Overlook canvas. When you finish, report in a few lines with: overlook done "..." (or MCP agent_done — it reaches that card and folds yours); if you get stuck, ask with: overlook send ${me.id} "..."]\n${prompt}` : "";
   const s: Spawn = { id: `term_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind, at: now, done: () => {},
-    ...(kind === "sticky" ? { text } : { cwd, ...(kind === "agent" ? { agent: b.agent, prompt: task } : {}) }) };
+    ...(name ? { name } : {}),
+    ...(kind === "sticky" ? { text, ...(tone ? { tone } : {}) } : { cwd, ...(kind === "agent" ? { agent: b.agent, prompt: task } : {}) }) };
   spawns.push(s);
-  const why = await new Promise<string | null>((res) => { s.done = res; setTimeout(() => res(null), SPAWN_WAIT); });
-  return why === null ? { id: s.id, queued: true } : why || { id: s.id };
+  const res = await waitSpawn(s);
+  if (res === null) return { id: s.id, ...(name ? { name } : {}), queued: true };
+  if (res.why) return res.why;
+  return { id: res.result?.id || s.id, ...(res.result?.key ? { key: res.result.key } : {}), ...(res.result?.name || name ? { name: res.result?.name || name } : {}) };
 }
 // The canvas takes the requests for the cards it shows (panes: its terminal ids) and reports the ones it handled (done).
 export function takeSpawns(panes: unknown, done: unknown) {
@@ -1067,17 +1367,22 @@ export function takeSpawns(panes: unknown, done: unknown) {
     if (i < 0) continue;
     const [s] = spawns.splice(i, 1), why = typeof d.why === "string" ? d.why.slice(0, 200) : "";
     if (!why && (s.kind === "agent" || s.kind === "shell")) kids.set(s.id, s.parent);
-    s.done(why);
+    s.done({ why, result: d.result });
   }
   // Nobody showed the caller for 10 min, or a canvas took one and never answered: dropped.
   const now = Date.now();
-  for (let i = spawns.length - 1; i >= 0; i--) if (now - spawns[i].at > (spawns[i].taken ? 60_000 : 600_000)) spawns.splice(i, 1)[0].done("the canvas never opened it");
+  for (let i = spawns.length - 1; i >= 0; i--) if (now - spawns[i].at > (spawns[i].taken ? 60_000 : 600_000)) spawns.splice(i, 1)[0].done({ why: "the canvas never opened it" });
   const have = new Set(Array.isArray(panes) ? panes : []), mine = spawns.filter((s) => !s.taken && have.has(s.parent));
   for (const s of mine) s.taken = true;
   return mine.map(({ done: _, taken: __, at: ___, ...s }) => s);
 }
-// A TUI on the canvas learns how to reach its wired cards (agents with a `canvas` template, e.g. claude's system prompt).
-export const withCanvas = (a: Agent, argv: string[]) => [...argv, ...(a.canvas ?? []).map((x) => x.replaceAll("{canvas}", CANVAS_HINT).replaceAll("{canvas-settings}", CANVAS_SETTINGS))];
+// A TUI on the canvas learns how to reach its wired cards (agents with a `canvas` template, e.g. claude's system prompt
+// and MCP config). Existing personal agents.json files for Claude without --mcp-config still receive it automatically.
+export const withCanvas = (a: Agent, argv: string[]) => {
+  const extra = (a.canvas ?? []).map((x) => x.replaceAll("{canvas}", CANVAS_HINT).replaceAll("{canvas-settings}", CANVAS_SETTINGS).replaceAll("{canvas-mcp}", CANVAS_MCP));
+  if (a.process === "claude" && a.canvas?.length && !a.canvas.includes("--mcp-config")) extra.push("--mcp-config", CANVAS_MCP);
+  return [...argv, ...extra];
+};
 
 export const openers = (a: Agent) => Object.entries(a.open ?? {}).map(([label, cmd]) => ({ label, session: cmd.some((x) => x.includes("{session}")) }));
 // Launches detached; the caller has already validated session and cwd.

@@ -1,31 +1,37 @@
 #!/usr/bin/env bun
 // overlook: talk to the cards wired to this terminal on the Overlook canvas (Overlook puts it on the PATH of every
 // canvas terminal, with OVERLOOK_URL, OVERLOOK_PANE and OVERLOOK_TOKEN in the environment).
-//   overlook peers                    the cards wired to this one
-//   overlook send <card> <message…>   type the message into that card as a prompt (or pipe it in on stdin)
+//   overlook mcp                      start the native MCP server over stdio (for Claude, agy, Codex, etc.)
+//   overlook list                     show your card, wired agents (with state), wired notes, browsers, and sketch status
+//   overlook peers                    the terminal cards wired to this one
+//   overlook send [--raw] [--batch <json>] <card> <message…>   send a message (or raw bytes / batch) to wired card(s)
+//   overlook ask [--timeout sec] <card> <prompt…>              send a prompt and wait for a reply or command completion
 //   overlook read <card> [lines]      what that card's screen shows
-//   overlook spawn <agent> [--cwd dir] [task…]   open a new card wired to this one (an agent with that task, or `shell`)
-//   overlook note <text…>             put a note card on the canvas, wired to this one
-//   overlook context [--new|--all] [--agy]   the notes wired to this card (the agents' hooks: --new only new or changed
-//                                    ones, --all all of them; both print nothing when there is nothing; --agy prints them
-//                                    as agy's hook output, injected as a system message)
-//   overlook write <note> [--append] <text…>   replace (or add to) the text of a note wired to this card
-//   overlook sketch                   what's drawn on this card's canvas (texts, shapes, arrows as "A → B")
-//   overlook draw [mermaid…]          draw a Mermaid diagram on the canvas, beside this card (or pipe it in on stdin)
-//   overlook browser <cmd> [arg…]    drive the browser card wired to this one: open <url> | read | shot | click <css |
-//                                    text=… | x,y> | type <text> | key <Enter|Tab|…> (open, with none, puts one on the canvas)
-//   overlook statusline               claude's status line on the canvas: keeps the account's rate limits from its stdin in
-//                                    cache/usage/claude.json and each session's cost in cache/usage/sessions/, then runs
-//                                    the user's own status line so it looks the same
-//   overlook done [summary…]         your task is finished: the summary goes to the card that gave it, and yours folds
-//   overlook close <card>             close a card you opened (overlook spawn, browser open, or a note by its name) once
-//                                    its work is in; a browser card or note you opened also closes when your card does
-//                                    (a note the user typed in, or one wired to another terminal, stays)
-//   overlook todo [task…]             add a to-do ("pagar o servidor dia 15 todo mês"), or list today's
-// <card> is a card id or part of its name, as `overlook peers` prints them.
+//   overlook spawn <agent> [--cwd dir] [--name N] [task…]      open a new card wired to this one (an agent or `shell`)
+//   overlook connect <cardA> <cardB>  wire two cards in your team tree together
+//   overlook note [--name N] [--color C] <text…>               put a note card on the canvas, wired to this one
+//   overlook note read <note> [start] [lines]                  read a wired note with line numbers
+//   overlook note edit <note> <old> <new> [--all]              surgically replace text in a wired note
+//   overlook context [--new|--all] [--agy]                     the wired notes/terminals/browsers/sketch context
+//   overlook write <note> [--append] <text…>                   replace (or add to) the text of a wired note
+//   overlook sketch [shot [--no-cards] | clear [--all|--group G|--id ID]]
+//   overlook draw [--group G] [--replace] [--json <json> | mermaid…]
+//   overlook browser [--card C] [--new] [--name N] [--size WxH] <open|snapshot|read|text|html|info|shot|click|fill|type|key|hover|select|scroll|back|forward|reload|eval|console|wait|resize> [arg…]
+//   overlook statusline               claude's status line on the canvas (tracks usage + session cost)
+//   overlook done [summary…]          your task is finished: report to parent and fold your card
+//   overlook close <card>             close a card you opened
+//   overlook todo [task…]             add a to-do, or list today's
 const { OVERLOOK_URL: url, OVERLOOK_PANE: from, OVERLOOK_TOKEN: token } = process.env;
 const [cmd, card, ...rest] = process.argv.slice(2);
-const usage = "usage: overlook peers | overlook send <card> <message> | overlook read <card> [lines] | overlook spawn <agent> [--cwd dir] [task] | overlook note <text> | overlook context | overlook write <note> [--append] <text> | overlook sketch | overlook draw <mermaid> | overlook browser <open|read|shot|click|type|key> [arg] | overlook done [summary] | overlook close <card> | overlook todo [task]";
+const usage = "usage: overlook mcp | list | peers | send [--raw|--batch] <card> <msg> | ask [--timeout s] <card> <msg> | read <card> [lines] | spawn <agent> [--cwd dir] [--name N] [task] | connect <a> <b> | note [--name N] [--color C] <text> | note read|edit | context | write <note> [--append] <text> | sketch [shot|clear] | draw [--group G] [--replace] [--json J | mermaid] | browser [--card C] <cmd> [arg] | done [summary] | close <card> | todo [task]";
+
+// Native MCP server over stdio (works both inside and outside canvas terminals).
+if (cmd === "mcp") {
+  const { serveStdio } = await import("../mcp");
+  await serveStdio();
+  process.exit(0);
+}
+
 // To-dos work from any terminal on this machine (the canvas's variables aren't needed).
 if (cmd === "todo") {
   const base = url || `http://127.0.0.1:${process.env.PORT || 3333}`, text = [card, ...rest].filter(Boolean).join(" ").trim();
@@ -42,6 +48,7 @@ if (cmd === "todo") {
   }
   process.exit(0);
 }
+
 // claude hands its status line the account's limits; every canvas card does, so a card idle since hours ago would
 // write back old numbers: a window only moves forward (a later reset, or the same one used more), whichever card ran last.
 if (cmd === "statusline") {
@@ -57,8 +64,6 @@ if (cmd === "statusline") {
       renameSync(`${file}.${process.pid}`, file); // atomic: the server never reads half a file
     }
   } catch {}
-  // The session's cost (≈ API price) and lines changed, for its card and its Sessions row, written when they change; a
-  // new session's first write also drops the files of sessions untouched for 30 days.
   try {
     const { session_id: sid, cost: c } = JSON.parse(input), sdir = `${dir}/sessions`, f = `${sdir}/${sid}.json`;
     if (c?.total_cost_usd > 0 && /^[0-9a-f-]{8,64}$/.test(sid)) {
@@ -77,6 +82,7 @@ if (cmd === "statusline") {
   if (line) process.exit(Bun.spawnSync(["sh", "-c", line], { stdin: new TextEncoder().encode(input), stdout: "inherit", stderr: "inherit" }).exitCode ?? 0);
   process.exit(0);
 }
+
 // The hook form runs before each of the user's prompts: whatever goes wrong, it prints nothing and exits 0 (an exit 2
 // would block the prompt).
 if (cmd === "context") {
@@ -90,32 +96,100 @@ if (cmd === "context") {
   else if (!hook) console.log(r?.ok ? "Nothing is wired to this card." : "overlook: run this inside a terminal card on the Overlook canvas");
   process.exit(0);
 }
+
 if (!url || !from || !token) { console.error("overlook: run this inside a terminal card on the Overlook canvas"); process.exit(2); }
+
 async function call(path: string, body: object) {
   const r = await fetch(url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, token, ...body }) }).catch((e) => { console.error(`overlook: ${e.message}`); process.exit(1); });
   const text = await r.text();
   if (!r.ok) { console.error(`overlook: ${text}`); process.exit(1); }
   return JSON.parse(text);
 }
-if (cmd === "peers") {
+
+const takeFlag = (args: string[], flag: string): string => {
+  const i = args.indexOf(flag);
+  if (i < 0) return "";
+  return args.splice(i, 2)[1] ?? "";
+};
+const takeBool = (args: string[], flag: string): boolean => {
+  const i = args.indexOf(flag);
+  if (i < 0) return false;
+  args.splice(i, 1);
+  return true;
+};
+
+if (cmd === "list") {
+  const d = await call("/api/pty/list", {});
+  console.log(`You: "${d.me.name}" (${d.me.id})  cwd: ${d.me.cwd}`);
+  if (d.peers.length) {
+    console.log("\nAgents:");
+    for (const p of d.peers) console.log(`  ${p.id}\t${p.name} [${p.state}]${p.agent ? ` (${p.agent})` : ""} · ${p.relation}`);
+  }
+  if (d.notes.length) {
+    console.log("\nNotes:");
+    for (const n of d.notes) console.log(`  ${n.key}\t${n.name} (${n.kind}${n.color ? `, ${n.color}` : ""})`);
+  }
+  if (d.browsers.length) {
+    console.log("\nBrowsers:");
+    for (const b of d.browsers) console.log(`  ${b.id}\t${b.name} — ${b.url || "(blank)"}`);
+  }
+  if (d.sketch?.hasSketch) console.log(`\nSketch: ${d.sketch.count || "present"} elements (${d.sketch.freehand || 0} freehand)`);
+} else if (cmd === "peers") {
   const { peers } = await call("/api/pty/peers", {});
   console.log(peers.length ? peers.map((p: any) => `${p.id}\t${p.name}${p.running ? "" : " (stopped)"}`).join("\n") : "No cards are wired to this one. Ask the user to draw a wire between the cards on the canvas.");
 } else if (cmd === "send" && card) {
-  const text = rest.length ? rest.join(" ") : await Bun.stdin.text();
-  await call("/api/pty/send", { to: card, text });
-  console.log("sent");
+  const args = [card, ...rest];
+  const raw = takeBool(args, "--raw");
+  const batchJson = takeFlag(args, "--batch");
+  if (batchJson) {
+    let messages: any;
+    try { messages = JSON.parse(batchJson); } catch { console.error("overlook: --batch expects valid JSON map"); process.exit(2); }
+    const r = await call("/api/pty/send-batch", { messages, raw });
+    for (const x of r.results) console.log(`${x.to}: ${x.ok ? "sent" : x.error}`);
+  } else {
+    const [to, ...words] = args;
+    const text = words.length ? words.join(" ") : await Bun.stdin.text();
+    await call("/api/pty/send", { to, text, raw });
+    console.log("sent");
+  }
+} else if (cmd === "ask" && card) {
+  const args = [card, ...rest];
+  const timeout = Number(takeFlag(args, "--timeout")) || 90;
+  const [to, ...words] = args;
+  const text = words.length ? words.join(" ") : await Bun.stdin.text();
+  const r = await call("/api/pty/ask", { to, text, timeout });
+  console.log(r.replied ? (r.reply ?? r.screen ?? "") : `timed out waiting for ${r.name}:\n${r.screen ?? ""}`);
+  if (!r.replied) process.exit(1);
 } else if (cmd === "read" && card) {
   const r = await call("/api/pty/read", { to: card, lines: Number(rest[0]) || 60 });
   console.log(`--- ${r.name} (${r.id})\n${r.text}`);
 } else if (cmd === "spawn") {
-  const at = rest.indexOf("--cwd"), dir = at >= 0 ? rest.splice(at, 2)[1] : "";
+  const args = [card, ...rest].filter((x): x is string => x !== undefined);
+  const dir = takeFlag(args, "--cwd");
+  const name = takeFlag(args, "--name");
+  const [agent, ...promptWords] = args;
   const { resolve } = await import("node:path");
-  const r = await call("/api/pty/spawn", { agent: card ?? "", cwd: resolve(dir || "."), prompt: rest.join(" ") });
+  const r = await call("/api/pty/spawn", { agent: agent ?? "", cwd: resolve(dir || "."), prompt: promptWords.join(" "), ...(name ? { name } : {}) });
   console.log(r.queued ? `${r.id}: queued, it opens when the Overlook canvas is showing this card` : `${r.id}: opened and wired to this card`);
+} else if (cmd === "connect" && card && rest[0]) {
+  const r = await call("/api/pty/connect", { a: card, b: rest[0] });
+  console.log(r.queued ? `queued wire ${r.a} ↔ ${r.b}` : `connected ${r.a} ↔ ${r.b}`);
+} else if (cmd === "note" && card === "read" && rest[0]) {
+  const r = await call("/api/pty/note-read", { to: rest[0], startLine: Number(rest[1]) || 1, maxLines: Number(rest[2]) || 200 });
+  console.log(`# ${r.name} (${r.key})\n${r.numbered}`);
+} else if (cmd === "note" && card === "edit" && rest.length >= 3) {
+  const args = [...rest];
+  const replaceAll = takeBool(args, "--all");
+  const r = await call("/api/pty/note-edit", { to: args[0], oldText: args[1], newText: args[2], replaceAll });
+  console.log(`edited "${r.name}" (${r.replacements})`);
 } else if (cmd === "note" && card) {
-  const text = [card, ...rest].join(" "), r = await call("/api/pty/spawn", { note: text });
-  const name = text.trim().split("\n")[0].slice(0, 40); // its name on the canvas (paneLabel), for overlook write / close
-  console.log(r.queued ? `note "${name}" queued, it shows when the Overlook canvas is showing this card` : `note "${name}" added`);
+  const args = [card, ...rest];
+  const name = takeFlag(args, "--name");
+  const color = takeFlag(args, "--color");
+  const text = args.join(" ");
+  const r = await call("/api/pty/spawn", { note: text, ...(name ? { name } : {}), ...(color ? { color } : {}) });
+  const label = r.name || name || text.trim().split("\n")[0].slice(0, 40);
+  console.log(r.queued ? `note "${label}" queued, it shows when the Overlook canvas is showing this card` : `note "${label}" added${r.key ? ` (${r.key})` : ""}`);
 } else if (cmd === "write" && card) {
   const append = rest[0] === "--append", words = append ? rest.slice(1) : rest;
   const r = await call("/api/pty/write", { to: card, append, text: words.length ? words.join(" ") : await Bun.stdin.text() });
@@ -126,13 +200,49 @@ if (cmd === "peers") {
 } else if (cmd === "close" && card) {
   console.log((await call("/api/pty/close-card", { to: card })).text);
 } else if (cmd === "browser" && card) {
-  const r = await call("/api/pty/browser", { cmd: card, arg: rest.join(" ") });
+  const args = [card, ...rest];
+  const targetCard = takeFlag(args, "--card");
+  const newCard = takeBool(args, "--new");
+  const name = takeFlag(args, "--name");
+  const sizeStr = takeFlag(args, "--size");
+  const m = /^(\d+)x(\d+)$/i.exec(sizeStr);
+  const [bcmd, ...bargs] = args;
+  const r = await call("/api/pty/browser", {
+    cmd: bcmd, arg: bargs.join(" "),
+    ...(targetCard ? { card: targetCard } : {}),
+    ...(newCard ? { newCard: true } : {}),
+    ...(name ? { name } : {}),
+    ...(m ? { width: Number(m[1]), height: Number(m[2]) } : {}),
+  });
   console.log(r.text);
 } else if (cmd === "sketch") {
-  const { text } = await call("/api/pty/sketch", {});
-  console.log(text || "Nothing is drawn on the canvas.");
+  if (card === "shot") {
+    const includeCards = !rest.includes("--no-cards");
+    const r = await call("/api/pty/sketch-shot", { includeCards });
+    console.log(r.path);
+  } else if (card === "clear") {
+    const args = [...rest];
+    const all = takeBool(args, "--all");
+    const group = takeFlag(args, "--group");
+    const id = takeFlag(args, "--id");
+    const r = await call("/api/pty/sketch-clear", { all, ...(group ? { group } : {}), ...(id ? { ids: [id] } : {}) });
+    console.log(`removed ${r.removed ?? 0} element(s)`);
+  } else {
+    const r = await call("/api/pty/sketch", {});
+    console.log(r.text || "Nothing is drawn on the canvas.");
+  }
 } else if (cmd === "draw") {
-  const src = [card, ...rest].filter(Boolean).join(" ").trim() || await Bun.stdin.text();
-  const r = await call("/api/pty/draw", { text: src });
+  const args = [card, ...rest].filter((x): x is string => x !== undefined);
+  const group = takeFlag(args, "--group");
+  const replace = takeBool(args, "--replace");
+  const jsonArg = takeFlag(args, "--json");
+  let payload: any;
+  if (jsonArg) {
+    try { payload = { elements: JSON.parse(jsonArg), group, replace }; } catch { console.error("overlook: --json expects a JSON array of elements"); process.exit(2); }
+  } else {
+    const src = args.join(" ").trim() || await Bun.stdin.text();
+    payload = { text: src, group, replace };
+  }
+  const r = await call("/api/pty/draw", payload);
   console.log(r.queued ? "queued, it's drawn when the Overlook canvas shows this card" : "drawn on the canvas");
 } else { console.error(usage); process.exit(2); }

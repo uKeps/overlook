@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { frame, drawn, vkOf } from "../browser";
+import { frame, drawn, vkOf, parseKeyCombo, normalizeUrl } from "../browser";
 
 test("a browser card gets the next frame only once it drew the last one, and then the newest", () => {
   const got: number[] = [], sub = { out: (m: string | Uint8Array) => got.push((m as Uint8Array)[0]), busy: 0 };
@@ -23,4 +23,26 @@ test("vkOf: punctuation, letters, digits and named keys", () => {
   expect(vkOf("Enter", "Enter")).toBe(13);
   expect(vkOf("Delete", "Delete")).toBe(46);
   expect(vkOf("F5", "F5")).toBe(116);
+});
+
+test("parseKeyCombo handles named keys, aliases, single chars, and modifier combos", () => {
+  expect(parseKeyCombo("Enter")).toEqual({ key: "Enter", code: "Enter", mods: 0 });
+  expect(parseKeyCombo("esc")).toEqual({ key: "Escape", code: "Escape", mods: 0 });
+  expect(parseKeyCombo("Space")).toEqual({ key: " ", code: "Space", mods: 0 });
+  expect(parseKeyCombo("ctrl+a")).toEqual({ key: "a", code: "KeyA", mods: 2 });
+  expect(parseKeyCombo("cmd+shift+z")).toEqual({ key: "z", code: "KeyZ", mods: 12 });
+  expect(parseKeyCombo("alt+ArrowLeft")).toEqual({ key: "ArrowLeft", code: "ArrowLeft", mods: 1 });
+  expect(parseKeyCombo("shift+tab")).toEqual({ key: "Tab", code: "Tab", mods: 8 });
+  expect(parseKeyCombo("")).toBeNull();
+  expect(parseKeyCombo("bogus+a")).toBeNull();
+});
+
+test("normalizeUrl adds safe http/https schemes and rejects dangerous protocols", () => {
+  expect(normalizeUrl("localhost:3333")).toBe("http://localhost:3333");
+  expect(normalizeUrl("127.0.0.1:8080/app")).toBe("http://127.0.0.1:8080/app");
+  expect(normalizeUrl("example.com/docs")).toBe("https://example.com/docs");
+  expect(normalizeUrl("https://overlook.dev")).toBe("https://overlook.dev");
+  expect(normalizeUrl("about:blank")).toBe("about:blank");
+  expect(normalizeUrl("javascript:alert(1)")).toBe("");
+  expect(normalizeUrl("file:///etc/passwd")).toBe("");
 });

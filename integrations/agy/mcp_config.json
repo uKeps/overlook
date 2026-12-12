@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "overlook": {
+      "command": "overlook",
+      "args": ["mcp"]
+    }
+  }
+}

@@ -2881,3 +2881,95 @@ test("restored terminal cards stay dormant on cold start until woken, while live
   expect(shouldAutoConnectTerm(restored, liveIds, eagerTerms)).toBe(true);
   expect(wakeTerm(st, restored)).toBe(false); // idempotent once awake
 });
+
+test("upgraded agent comms, notes, Excalidraw sketch tools, and vault raw endpoint work end-to-end", async () => {
+  const a = await openPane("t_up_a"), b = await openPane("t_up_b");
+  const send = (path: string, body: object) => fetch(`${BASE}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: BASE }, body: JSON.stringify(body) });
+  await send("/api/canvas/wires", {
+    client: "test-up",
+    wires: [["t_up_a", "t_up_b"]],
+    names: { t_up_a: "Lead", t_up_b: "Worker" },
+    ctx: {
+      t_up_a: [
+        { key: "sticky:99", name: "Roadmap", text: "line one\nline two\nline three", tone: "yellow" },
+        { key: "browser:br5", name: "Preview", browser: "br5", url: "http://localhost:3000" },
+      ],
+    },
+    sketch: [{ text: "- [rectangle] API (el1 @10,20)\n- 2 freehand strokes on card \"Lead\"", count: 3, freehand: 2, terms: ["t_up_a"] }],
+  });
+
+  // 1. Unified overlook list shows peers, notes, browsers, and sketch metadata
+  a.ws.send("overlook list; echo LIST_\"\"END\r");
+  await until(a, /LIST_END/);
+  expect(a.out).toContain("Worker");
+  expect(a.out).toContain("Roadmap");
+  expect(a.out).toContain("Preview");
+  expect(a.out).toContain("2 freehand");
+
+  // 2. Canvas sketch is automatically included in overlook context with freehand snapshot nudge
+  a.ws.send("overlook context --all; echo CTX_SK_\"\"END\r");
+  await until(a, /CTX_SK_END/);
+  expect(a.out).toContain("Canvas Sketch (Excalidraw)");
+  expect(a.out).toContain("sketch_snapshot");
+
+  // 3. overlook ask waits for shell command completion and returns screen output
+  a.ws.send("overlook ask --timeout 8 Worker 'echo ASK_RES_$((7*6))'; echo ASK_\"\"END\r");
+  await until(a, /ASK_END/, 12_000);
+  expect(a.out).toContain("ASK_RES_42");
+
+  // 4. overlook send --raw & --batch
+  a.ws.send(`overlook send --batch '{"Worker":"echo BATCH_OK"}' && overlook send --raw Worker 'echo RAW_OK\\n'; echo SEND_""END\r`);
+  await until(a, /SEND_END/);
+  await until(b, /RAW_OK/);
+  expect(b.out).toContain("BATCH_OK");
+
+  // 5. overlook note read & overlook note edit (and connect + draw --json + sketch clear + sketch shot)
+  a.ws.send("overlook note read Roadmap 2 2; echo NREAD_\"\"END\r");
+  await until(a, /NREAD_END/);
+  expect(a.out).toContain("2: line two");
+  expect(a.out).toContain("3: line three");
+
+  // Trigger note edit, connect, declarative draw, sketch clear, and sketch shot and answer them as the canvas would
+  a.ws.send(`overlook note edit Roadmap "line two" "LINE TWO" && overlook connect Worker sticky:99 && overlook draw --group arch --replace --json '[{"type":"rect","id":"n1","label":"API"}]' && overlook sketch clear --group arch; echo ACTIONS_""END\r`);
+  const seenKinds: string[] = [];
+  for (const end = Date.now() + 12_000; seenKinds.length < 4 && Date.now() < end; await Bun.sleep(60)) {
+    const { spawns } = await (await send("/api/canvas/spawns", { panes: ["t_up_a"], done: [] })).json();
+    if (!spawns.length) continue;
+    const acks = spawns.map((s: any) => {
+      seenKinds.push(s.kind);
+      if (s.kind === "write") expect(s.text).toBe("line one\nLINE TWO\nline three");
+      if (s.kind === "connect") expect([s.target, s.targetB]).toEqual(["terminal:t_up_b", "sticky:99"]);
+      if (s.kind === "draw") { expect(s.group).toBe("arch"); expect(s.replace).toBe(true); expect(s.elements[0].label).toBe("API"); return { id: s.id, result: { drawn: 1, group: "arch", ids: ["n1"] } }; }
+      if (s.kind === "sketch-clear") { expect(s.group).toBe("arch"); return { id: s.id, result: { removed: 1 } }; }
+      return { id: s.id };
+    });
+    await send("/api/canvas/spawns", { panes: [], done: acks });
+  }
+  await until(a, /ACTIONS_END/, 10_000);
+  expect(seenKinds).toEqual(["write", "connect", "draw", "sketch-clear"]);
+
+  // 6. sketch shot round-trip saves PNG to disk and returns path
+  const tinyPngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  a.ws.send("overlook sketch shot; echo SHOT_\"\"END\r");
+  let shotSpawn: any = null;
+  for (const end = Date.now() + 8000; !shotSpawn && Date.now() < end; await Bun.sleep(60)) {
+    const { spawns } = await (await send("/api/canvas/spawns", { panes: ["t_up_a"], done: [] })).json();
+    shotSpawn = spawns.find((s: any) => s.kind === "sketch-shot");
+  }
+  expect(shotSpawn).toBeTruthy();
+  await send("/api/canvas/sketch-shot", { id: shotSpawn.id, base64: tinyPngB64, width: 1, height: 1, elementCount: 3 });
+  await send("/api/canvas/spawns", { panes: [], done: [{ id: shotSpawn.id }] });
+  await until(a, /SHOT_END/);
+  expect(a.out).toMatch(/cache\/shots\/sketch-\d+\.png/);
+
+  // 7. Vault raw note read endpoint (used by MCP vault_read)
+  const searchRes = await (await fetch(`${BASE}/api/search?q=HTTP`)).json();
+  expect(searchRes.length).toBeGreaterThan(0);
+  const rawNote = await (await fetch(`${BASE}/api/note?path=${encodeURIComponent(searchRes[0].path)}&raw=1`)).json();
+  expect(rawNote.path).toBe(searchRes[0].path);
+  expect(typeof rawNote.markdown).toBe("string");
+  expect((await fetch(`${BASE}/api/note?path=../server.ts&raw=1`)).status).toBe(404);
+
+  a.ws.close(); b.ws.close();
+  for (const id of ["t_up_a", "t_up_b"]) await post("/api/pty/close", { id });
+});

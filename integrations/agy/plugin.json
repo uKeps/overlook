@@ -1,4 +1,4 @@
 {
   "name": "overlook",
-  "description": "Hands an agy card on the Overlook canvas what the user wired to it (notes, terminals, browsers) as a system message before the model runs, instead of typing it into the terminal."
+  "description": "Connects Antigravity cards on the Overlook canvas with native MCP tools (browser automation, agent comms, notes, vault, Excalidraw whiteboard) and silent wired-context hooks."
 }

@@ -10,10 +10,12 @@ import { join } from "node:path";
 
 const ROOT = import.meta.dir, PROFILE = `${ROOT}/cache/browser-profile`, SHOTS = `${ROOT}/cache/shots`, IDLE = 10 * 60_000;
 type Sub = { out: (m: string | Uint8Array) => void; busy: number; stale?: Uint8Array };
+type ConsoleEntry = { level: string; text: string; at: number };
 type Tab = {
   id: string; target: string; ws: WebSocket; seq: number; calls: Map<number, (r: any) => void>; subs: Set<Sub>;
   url: string; title: string; icon: string; back: boolean; fwd: boolean; loading: boolean;
   w: number; h: number; z: number; mobile: boolean; used: number; ready: Promise<void>;
+  logs: ConsoleEntry[]; loadWaiters: Set<() => void>;
   win?: number; fw: number; fh: number; // its window, and what the window's frame takes around the page
   pop?: boolean; // a page another card's page opened: its card goes when it closes
   desk?: boolean; // the desktop app's webview for the card (deskTab): never closed or resized from here
@@ -47,6 +49,14 @@ export const browserBin = (
 };
 // Only pages a card may load: the web, and about:blank. Anything else (file:, chrome:, javascript:) is refused.
 export const safeUrl = (u: unknown) => { const s = String(u ?? "").trim(); return /^(https?:\/\/|about:blank$)/i.test(s) ? s.slice(0, 2000) : ""; };
+export const normalizeUrl = (u: unknown) => {
+  const s = String(u ?? "").trim();
+  if (!s) return "";
+  if (/^(https?:\/\/|about:blank$)/i.test(s)) return safeUrl(s);
+  if (/^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(s)) return safeUrl(`http://${s}`);
+  if (/^[\w.-]+\.[a-z]{2,}(:|\/|$)/i.test(s)) return safeUrl(`https://${s}`);
+  return "";
+};
 
 // The browser, started on first use; it writes the port it chose into its profile (DevToolsActivePort).
 function devtools(): Promise<string> {
@@ -183,9 +193,13 @@ export function tabFor(id: string, url = "about:blank"): Promise<Tab> {
     const start = safeUrl(url) || "about:blank";
     const info = d ? { id: d.target, webSocketDebuggerUrl: d.ws } : pop ? { id: pop, webSocketDebuggerUrl: `${b.replace(/^http/, "ws")}/devtools/page/${pop}` } : await newTab(b, start);
     const ws = new WebSocket(info.webSocketDebuggerUrl);
-    const t: Tab = { id, target: info.id, ws, seq: 0, calls: new Map(), subs: new Set(), url: start, title: "", icon: "", back: false, fwd: false, loading: false, w: 900, h: 600, z: 1, mobile: false, fw: 0, fh: 0, used: Date.now(), ready: Promise.resolve(), pop: !!pop, desk: !!d };
+    const t: Tab = { id, target: info.id, ws, seq: 0, calls: new Map(), subs: new Set(), url: start, title: "", icon: "", back: false, fwd: false, loading: false, w: 900, h: 600, z: 1, mobile: false, fw: 0, fh: 0, used: Date.now(), ready: Promise.resolve(), logs: [], loadWaiters: new Set(), pop: !!pop, desk: !!d };
     t.ready = new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = () => rej(new Error("couldn't reach the tab")); });
     ws.onclose = () => { if (tabs.get(id) === t) drop(t); if (d && desk.get(id) === d) desk.delete(id); }; // a closed webview is gone for good
+    const pushLog = (level: string, text: string) => {
+      t.logs.push({ level, text: text.slice(0, 2000), at: Date.now() });
+      if (t.logs.length > 200) t.logs.shift();
+    };
     ws.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
       if (m.id) { t.calls.get(m.id)?.(m); t.calls.delete(m.id); return; }
@@ -194,15 +208,25 @@ export function tabFor(id: string, url = "about:blank"): Promise<Tab> {
         frame(t, Buffer.from(m.params.data, "base64"));
       } else if (m.method === "Page.frameNavigated" && !m.params.frame.parentId) { t.url = m.params.frame.url; look(t); }
       else if (m.method === "Page.navigatedWithinDocument") { t.url = m.params.url; look(t); }
-      else if (m.method === "Page.loadEventFired" || m.method === "Page.domContentEventFired") look(t);
-      else if ((m.method === "Page.frameStartedLoading" || m.method === "Page.frameStoppedLoading") && m.params.frameId === t.target) {
+      else if (m.method === "Page.loadEventFired" || m.method === "Page.domContentEventFired") {
+        look(t);
+        if (m.method === "Page.loadEventFired") { for (const f of t.loadWaiters) f(); t.loadWaiters.clear(); }
+      } else if ((m.method === "Page.frameStartedLoading" || m.method === "Page.frameStoppedLoading") && m.params.frameId === t.target) {
         t.loading = m.method === "Page.frameStartedLoading";
         send(t, JSON.stringify({ t: "load", on: t.loading }));
+        if (!t.loading) { for (const f of t.loadWaiters) f(); t.loadWaiters.clear(); }
+      } else if (m.method === "Runtime.consoleAPICalled") {
+        const args = (m.params?.args ?? []).map((a: any) => a.value !== undefined ? String(a.value) : a.description || a.type || "").join(" ");
+        if (args) pushLog(String(m.params?.type || "log"), args);
+      } else if (m.method === "Runtime.exceptionThrown") {
+        const d = m.params?.exceptionDetails;
+        pushLog("error", d?.exception?.description || d?.text || "uncaught exception");
       }
     };
     await t.ready;
     tabs.set(id, t);
     await call(t, "Page.enable");
+    await call(t, "Runtime.enable");
     if (d) { t.url = (await call(t, "Runtime.evaluate", { expression: "location.href", returnByValue: true })).result?.result?.value || t.url; look(t); await size(t, t.w, t.h); return t; }
     // The window's page area is what gets painted and captured, whatever the emulated viewport: a window smaller than
     // the card's page clipped it (the card showed the page's top-left corner stretched, and clicks landed elsewhere).
@@ -293,26 +317,176 @@ async function key(t: Tab, k: string, code: string, up: boolean, mods: number) {
   return call(t, "Input.dispatchKeyEvent", printable || k === "Enter" ? { type: "keyDown", text: k === "Enter" ? "\r" : k, ...base } : { type: "rawKeyDown", ...base });
 }
 
-// What agents do with a card's tab (overlook browser ...). Each returns text for the agent, or throws with why not.
+// Parses a key spec like "Enter", "ctrl+a", "cmd+shift+z", "alt+ArrowLeft", "Space" into { key, code, mods }.
+// CDP modifier bits: 1 = Alt, 2 = Control, 4 = Meta/Cmd, 8 = Shift.
+const KEY_ALIASES: Record<string, string> = {
+  enter: "Enter", return: "Enter", tab: "Tab", esc: "Escape", escape: "Escape",
+  backspace: "Backspace", del: "Delete", delete: "Delete", space: " ",
+  up: "ArrowUp", arrowup: "ArrowUp", down: "ArrowDown", arrowdown: "ArrowDown",
+  left: "ArrowLeft", arrowleft: "ArrowLeft", right: "ArrowRight", arrowright: "ArrowRight",
+  home: "Home", end: "End", pageup: "PageUp", pagedown: "PageDown",
+};
+export function parseKeyCombo(raw: string): { key: string; code: string; mods: number } | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const parts = s.split("+").map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  let mods = 0;
+  const last = parts.pop()!;
+  for (const m of parts) {
+    const ml = m.toLowerCase();
+    if (ml === "alt" || ml === "option") mods |= 1;
+    else if (ml === "ctrl" || ml === "control") mods |= 2;
+    else if (ml === "meta" || ml === "cmd" || ml === "command" || ml === "super") mods |= 4;
+    else if (ml === "shift") mods |= 8;
+    else return null;
+  }
+  const k = KEY_ALIASES[last.toLowerCase()] ?? (last in VK ? last : last.length === 1 ? last : "");
+  if (!k) return null;
+  const code = k === " " ? "Space" : /^[a-z]$/i.test(k) ? `Key${k.toUpperCase()}` : /^\d$/.test(k) ? `Digit${k}` : k;
+  return { key: k, code, mods };
+}
+
+// What agents do with a card's tab (overlook browser ... / MCP browser_*). Each returns text (and optional image) or throws.
 const evaluate = async (t: Tab, expression: string) => {
   const r = await call(t, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
   if (r.error || r.result?.exceptionDetails) throw new Error(r.error?.message || r.result.exceptionDetails.exception?.description || "the page threw");
   return r.result?.result?.value;
 };
-const settle = () => Bun.sleep(600); // a navigation or a click usually shows within this; agents can read again
-export async function agentDo(id: string, url: string, cmd: string, arg: string): Promise<string> {
+const settle = (ms = 450) => Bun.sleep(ms);
+const waitLoad = (t: Tab, maxMs = 4000) => new Promise<void>((res) => {
+  const done = () => { clearTimeout(timer); t.loadWaiters.delete(done); res(); };
+  const timer = setTimeout(done, maxMs);
+  t.loadWaiters.add(done);
+});
+
+// Resolves a target inside the page: @eN ref from the last snapshot, text=..., or CSS selector.
+const RESOLVE_JS = (target: string) => `(() => {
+  const raw = ${JSON.stringify(target.trim())};
+  if (/^@e\\d+$/i.test(raw)) {
+    const el = window.__overlookRefs && window.__overlookRefs.get(raw.toLowerCase());
+    if (!el || !el.isConnected) return { error: "ref " + raw + " is stale or missing; run snapshot again" };
+    return { el };
+  }
+  if (raw.startsWith("text=")) {
+    const q = raw.slice(5).trim().toLowerCase();
+    const els = [...document.querySelectorAll("a,button,[role=button],[role=link],[role=menuitem],[role=tab],input[type=submit],input[type=button],summary,label,[onclick]")];
+    const el = els.find((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && (e.innerText || e.value || e.getAttribute("aria-label") || "").trim().toLowerCase().includes(q);
+    });
+    return el ? { el } : { error: "nothing matches " + raw };
+  }
+  try {
+    const el = document.querySelector(raw);
+    return el ? { el } : { error: "nothing matches " + raw };
+  } catch (e) { return { error: "invalid selector: " + String(e && e.message || e) }; }
+})()`;
+
+const SNAPSHOT_JS = `(() => {
+  const refs = new Map();
+  window.__overlookRefs = refs;
+  const sel = "a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=link],[role=textbox],[role=searchbox],[role=combobox],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[contenteditable=true],[onclick],h1,h2,h3";
+  const out = [];
+  let n = 0;
+  const active = document.activeElement;
+  for (const el of document.querySelectorAll(sel)) {
+    if (n >= 250) break;
+    const st = getComputedStyle(el);
+    if (st.display === "none" || st.visibility === "hidden" || parseFloat(st.opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute("role") || "";
+    const label = (el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.getAttribute("title")
+      || (tag === "input" || tag === "textarea" ? (el.labels && el.labels[0]?.innerText) || el.name || "" : el.innerText || el.textContent || ""))
+      .replace(/\\s+/g, " ").trim().slice(0, 80);
+    if ((tag === "h1" || tag === "h2" || tag === "h3") && !label) continue;
+    const ref = "@e" + (++n);
+    refs.set(ref, el);
+    const parts = [ref, role && role !== tag ? tag + "[" + role + "]" : tag];
+    if (tag === "input") parts.push("type=" + (el.type || "text"));
+    if (label) parts.push(JSON.stringify(label));
+    if ((tag === "input" || tag === "textarea") && el.type !== "password" && el.value) parts.push("value=" + JSON.stringify(String(el.value).slice(0, 50)));
+    if (tag === "select" && el.selectedOptions?.[0]) parts.push("selected=" + JSON.stringify(el.selectedOptions[0].text.trim().slice(0, 40)));
+    if (tag === "input" && (el.type === "checkbox" || el.type === "radio")) parts.push(el.checked ? "*checked*" : "*unchecked*");
+    if (tag === "a" && el.getAttribute("href")) parts.push("href=" + el.getAttribute("href").slice(0, 80));
+    parts.push("[" + Math.round(r.x) + "," + Math.round(r.y) + " " + Math.round(r.width) + "x" + Math.round(r.height) + "]");
+    if (el === active) parts.push("*focused*");
+    if (el.disabled) parts.push("*disabled*");
+    out.push(parts.join(" "));
+  }
+  return {
+    vw: window.innerWidth, vh: window.innerHeight,
+    url: location.href, title: document.title || "",
+    lines: out, truncated: n >= 250
+  };
+})()`;
+
+export type BrowserResult = { text: string; imagePath?: string; imageBase64?: string; mimeType?: string };
+export type BrowserExtra = { target?: string; value?: string; clear?: boolean; width?: number; height?: number; mobile?: boolean; px?: number; direction?: string };
+
+async function targetPoint(t: Tab, target: string): Promise<[number, number]> {
+  const xy = /^\s*(\d+)\s*,\s*(\d+)\s*$/.exec(target)?.slice(1).map(Number);
+  if (xy) return [xy[0], xy[1]];
+  const res = await evaluate(t, `(() => {
+    const found = ${RESOLVE_JS(target)};
+    if (found.error) return { error: found.error };
+    const el = found.el;
+    el.scrollIntoView({ block: "center", inline: "center" });
+    const r = el.getBoundingClientRect();
+    return { pt: [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] };
+  })()`);
+  if (res?.error) throw new Error(res.error);
+  if (!res?.pt) throw new Error(`nothing matches ${target}`);
+  return res.pt;
+}
+
+export async function agentDoRich(id: string, url: string, cmd: string, arg: string, extra: BrowserExtra = {}): Promise<BrowserResult> {
   const t = await tabFor(id, url);
   t.used = Date.now();
   if (cmd === "open") {
-    const u = safeUrl(/^[\w.-]+\.[a-z]{2,}(\/|$)|^localhost(:|\/|$)/i.test(arg) ? `${arg.startsWith("localhost") ? "http" : "https"}://${arg}` : arg);
+    const u = normalizeUrl(arg);
     if (!u) throw new Error("open takes an http(s) address");
+    const loaded = waitLoad(t, 4000);
     await call(t, "Page.navigate", { url: u });
-    await settle();
-    return `opened ${t.url}`;
+    await loaded;
+    await settle(250);
+    await look(t);
+    return { text: `opened ${t.url}${t.title ? ` — ${t.title}` : ""}` };
+  }
+  if (cmd === "snapshot") {
+    const s = await evaluate(t, SNAPSHOT_JS);
+    const head = `viewport: ${s.vw}x${s.vh}  url: ${s.url}  title: ${s.title || "(no title)"}`;
+    const body = s.lines?.length ? s.lines.join("\n") : "(no interactive elements found)";
+    return { text: `${head}\n${body}${s.truncated ? "\n[truncated at 250 elements]" : ""}` };
   }
   if (cmd === "read") {
     const text = String(await evaluate(t, "document.body ? document.body.innerText : ''") ?? "");
-    return `${t.title || "(no title)"} — ${t.url}\n\n${text.slice(0, 20_000)}${text.length > 20_000 ? "\n[cut at 20000 characters]" : ""}`;
+    return { text: `${t.title || "(no title)"} — ${t.url}\n\n${text.slice(0, 20_000)}${text.length > 20_000 ? "\n[cut at 20000 characters]" : ""}` };
+  }
+  if (cmd === "text") {
+    const target = (extra.target || arg || "").trim();
+    if (!target) throw new Error("text takes a target (@e1, CSS selector, or text=...)");
+    const res = await evaluate(t, `(() => {
+      const found = ${RESOLVE_JS(target)};
+      if (found.error) return { error: found.error };
+      return { text: String(found.el.innerText || found.el.textContent || found.el.value || "").trim().slice(0, 20000) };
+    })()`);
+    if (res?.error) throw new Error(res.error);
+    return { text: res?.text ?? "" };
+  }
+  if (cmd === "html") {
+    const target = (extra.target || arg || "").trim();
+    const res = target
+      ? await evaluate(t, `(() => { const found = ${RESOLVE_JS(target)}; return found.error ? { error: found.error } : { html: String(found.el.outerHTML || "").slice(0, 40000) }; })()`)
+      : { html: String(await evaluate(t, "document.documentElement ? document.documentElement.outerHTML : ''") ?? "").slice(0, 40_000) };
+    if (res?.error) throw new Error(res.error);
+    return { text: res.html };
+  }
+  if (cmd === "info") {
+    const vp = await evaluate(t, "({ vw: window.innerWidth, vh: window.innerHeight, url: location.href, title: document.title })").catch(() => ({ vw: t.w, vh: t.h, url: t.url, title: t.title }));
+    return { text: `url: ${vp.url || t.url}\ntitle: ${vp.title || t.title || "(no title)"}\nviewport: ${vp.vw}x${vp.vh}${t.mobile ? " (mobile)" : ""}\nloading: ${t.loading}  back: ${t.back}  forward: ${t.fwd}  console_logs: ${t.logs.length}` };
   }
   if (cmd === "shot") {
     mkdirSync(SHOTS, { recursive: true });
@@ -320,29 +494,164 @@ export async function agentDo(id: string, url: string, cmd: string, arg: string)
     if (!r.result?.data) throw new Error("no screenshot");
     const f = `${SHOTS}/${id}-${Date.now()}.png`;
     await Bun.write(f, Buffer.from(r.result.data, "base64"));
-    return f;
+    return { text: f, imagePath: f, imageBase64: r.result.data, mimeType: "image/png" };
   }
   if (cmd === "click") {
-    // "x,y" in the page, a CSS selector, or text=… (the first link, button or label showing that text)
-    let at = /^\s*(\d+)\s*,\s*(\d+)\s*$/.exec(arg)?.slice(1).map(Number);
-    if (!at) {
-      const q = JSON.stringify(arg.startsWith("text=") ? arg.slice(5).trim().toLowerCase() : arg), byText = arg.startsWith("text=");
-      at = await evaluate(t, `(() => { const q = ${q};
-        const el = ${byText} ? [...document.querySelectorAll("a,button,[role=button],input[type=submit],input[type=button],summary,label,[onclick]")].find((e) => (e.innerText || e.value || "").trim().toLowerCase().includes(q)) : document.querySelector(q);
-        if (!el) return null; el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()`);
-      if (!at) throw new Error(`nothing matches ${arg}`);
-    }
+    const target = (extra.target || arg || "").trim();
+    if (!target) throw new Error("click takes a target (@e1, x,y, CSS selector, or text=...)");
+    const at = await targetPoint(t, target);
     for (const type of ["mousePressed", "mouseReleased"]) await call(t, "Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
-    await settle();
-    return `clicked at ${at[0]},${at[1]} — now ${t.url}`;
+    await settle(450);
+    return { text: `clicked ${target} at ${at[0]},${at[1]} — now ${t.url}` };
   }
-  if (cmd === "type") { await call(t, "Input.insertText", { text: arg }); return "typed"; }
+  if (cmd === "hover") {
+    const target = (extra.target || arg || "").trim();
+    if (!target) throw new Error("hover takes a target (@e1, x,y, CSS selector, or text=...)");
+    const at = await targetPoint(t, target);
+    await call(t, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1], button: "none", buttons: 0 });
+    await settle(200);
+    return { text: `hovered ${target} at ${at[0]},${at[1]}` };
+  }
+  if (cmd === "fill") {
+    let target = (extra.target || "").trim(), value = extra.value;
+    if (!target) {
+      const m = /^(\S+)\s+([\s\S]*)$/.exec(arg.trim());
+      if (!m) throw new Error("fill takes <target> <value>");
+      target = m[1]; value = m[2];
+    }
+    const res = await evaluate(t, `(() => {
+      const found = ${RESOLVE_JS(target)};
+      if (found.error) return { error: found.error };
+      const el = found.el, val = ${JSON.stringify(String(value ?? ""))};
+      el.scrollIntoView({ block: "center" });
+      el.focus();
+      if (el.isContentEditable) {
+        el.textContent = val;
+      } else {
+        const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, val); else el.value = val;
+      }
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return { ok: true };
+    })()`);
+    if (res?.error) throw new Error(res.error);
+    return { text: `filled ${target}` };
+  }
+  if (cmd === "type") {
+    if (extra.target) {
+      const at = await targetPoint(t, extra.target);
+      for (const type of ["mousePressed", "mouseReleased"]) await call(t, "Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    }
+    const text = extra.value ?? arg;
+    await call(t, "Input.insertText", { text });
+    return { text: "typed" };
+  }
   if (cmd === "key") {
-    if (!(arg in VK) && arg.length !== 1) throw new Error(`key takes one of ${Object.keys(VK).join(", ")} or a single character`);
-    await key(t, arg, "", false, 0); await key(t, arg, "", true, 0); await settle();
-    return `pressed ${arg}`;
+    const spec = parseKeyCombo(extra.value || arg);
+    if (!spec) throw new Error(`key takes a key name (${Object.keys(VK).join(", ")}, single char) or modifier combo like ctrl+a, shift+tab`);
+    await key(t, spec.key, spec.code, false, spec.mods);
+    await key(t, spec.key, spec.code, true, spec.mods);
+    await settle(300);
+    return { text: `pressed ${extra.value || arg}` };
   }
-  throw new Error("commands: open <url> | read | shot | click <x,y | css | text=…> | type <text> | key <Enter|Tab|…>");
+  if (cmd === "select") {
+    let target = (extra.target || "").trim(), value = extra.value;
+    if (!target) {
+      const m = /^(\S+)\s+([\s\S]*)$/.exec(arg.trim());
+      if (!m) throw new Error("select takes <target> <option>");
+      target = m[1]; value = m[2];
+    }
+    const res = await evaluate(t, `(() => {
+      const found = ${RESOLVE_JS(target)};
+      if (found.error) return { error: found.error };
+      const el = found.el;
+      if (el.tagName !== "SELECT") return { error: "target is not a <select>" };
+      const q = ${JSON.stringify(String(value ?? "").trim())}, ql = q.toLowerCase();
+      const opt = [...el.options].find((o) => o.value === q || o.text.trim() === q || o.text.trim().toLowerCase().includes(ql));
+      if (!opt) return { error: "no option matches " + q + " (available: " + [...el.options].map((o) => o.text.trim()).join(", ") + ")" };
+      el.value = opt.value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return { picked: opt.text.trim() };
+    })()`);
+    if (res?.error) throw new Error(res.error);
+    return { text: `selected "${res.picked}" in ${target}` };
+  }
+  if (cmd === "scroll") {
+    const parts = arg.trim().split(/\s+/).filter(Boolean);
+    const dir = (extra.direction || parts[0] || "down").toLowerCase();
+    const px = Math.min(5000, Math.max(10, Number(extra.px ?? parts[1]) || 400));
+    const target = extra.target || parts[2] || "";
+    const [x, y] = target ? await targetPoint(t, target) : [Math.round(t.w / 2), Math.round(t.h / 2)];
+    const dx = dir === "left" ? -px : dir === "right" ? px : 0;
+    const dy = dir === "up" ? -px : dir === "down" ? px : 0;
+    if (!dx && !dy) throw new Error("scroll direction must be up, down, left, or right");
+    await call(t, "Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy });
+    await settle(250);
+    return { text: `scrolled ${dir} ${px}px` };
+  }
+  if (cmd === "back" || cmd === "forward" || cmd === "fwd") {
+    const h = (await call(t, "Page.getNavigationHistory")).result;
+    const e = h?.entries?.[h.currentIndex + (cmd === "back" ? -1 : 1)];
+    if (!e) throw new Error(cmd === "back" ? "cannot go back" : "cannot go forward");
+    const loaded = waitLoad(t, 3000);
+    await call(t, "Page.navigateToHistoryEntry", { entryId: e.id });
+    await loaded;
+    await settle(200);
+    await look(t);
+    return { text: `navigated ${cmd === "back" ? "back" : "forward"} — now ${t.url}` };
+  }
+  if (cmd === "reload") {
+    const loaded = waitLoad(t, 4000);
+    await call(t, "Page.reload");
+    await loaded;
+    await settle(250);
+    await look(t);
+    return { text: `reloaded ${t.url}` };
+  }
+  if (cmd === "eval") {
+    const expr = (extra.value || arg || "").trim();
+    if (!expr) throw new Error("eval takes a JavaScript expression");
+    const v = await evaluate(t, expr);
+    const out = v === undefined ? "undefined" : typeof v === "string" ? v : JSON.stringify(v, null, 2);
+    return { text: out.slice(0, 20_000) + (out.length > 20_000 ? "\n[cut at 20000 characters]" : "") };
+  }
+  if (cmd === "console") {
+    const lines = t.logs.map((l) => `[${l.level}] ${l.text}`);
+    if (extra.clear || arg.trim() === "clear") t.logs.length = 0;
+    return { text: lines.length ? lines.join("\n") : "(no console logs captured)" };
+  }
+  if (cmd === "wait") {
+    const q = (extra.target || extra.value || arg || "").trim();
+    if (!q) throw new Error("wait takes milliseconds or a selector/@e1/text=...");
+    if (/^\d+$/.test(q)) {
+      const ms = Math.min(15_000, Math.max(50, Number(q)));
+      await Bun.sleep(ms);
+      return { text: `waited ${ms}ms` };
+    }
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const ok = await evaluate(t, `(() => { const found = ${RESOLVE_JS(q)}; if (found.error) return false; const r = found.el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })()`).catch(() => false);
+      if (ok) return { text: `found ${q}` };
+      await Bun.sleep(200);
+    }
+    throw new Error(`timed out waiting for ${q}`);
+  }
+  if (cmd === "resize") {
+    const parts = arg.trim().split(/\s+/);
+    const w = Number(extra.width ?? parts[0]), h = Number(extra.height ?? parts[1]);
+    const mobile = extra.mobile ?? (parts[2] === "mobile" || parts[2] === "true");
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 200 || h < 150) throw new Error("resize takes <width> <height> [mobile]");
+    if (t.desk) await call(t, "Emulation.setDeviceMetricsOverride", { width: Math.round(w), height: Math.round(h), deviceScaleFactor: 1, mobile: !!mobile });
+    else await size(t, w, h, 1, !!mobile);
+    return { text: `viewport: ${Math.round(w)}x${Math.round(h)}${mobile ? " (mobile)" : ""}` };
+  }
+  throw new Error("commands: open <url> | snapshot | read | text <target> | html [target] | info | shot | click <target> | fill <target> <value> | type <text> | key <key> | hover <target> | select <target> <opt> | scroll <dir> [px] | back | forward | reload | eval <js> | console [clear] | wait <ms|target> | resize <w> <h> [mobile]");
+}
+export async function agentDo(id: string, url: string, cmd: string, arg: string): Promise<string> {
+  return (await agentDoRich(id, url, cmd, arg)).text;
 }
 export const tabInfo = (id: string) => { const t = tabs.get(id); return t ? { url: t.url, title: t.title } : null; };
 
