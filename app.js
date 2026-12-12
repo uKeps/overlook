@@ -200,6 +200,7 @@ function topBar() {
       dock.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
     } catch {}
   }
+  scheduleCanvasBottom();
 }
 // ←/→: the previous or next page in the dock's order (its apps included), wrapping; a note, task or agent page counts as its section.
 function dockStep(d) {
@@ -5494,7 +5495,39 @@ function paintHud(hud, isFree) {
   const br = $("#orch-hud-br");
   put(br, isFree ? view : "");
   if (br) br.hidden = !isFree;
+  scheduleCanvasBottom();
 }
+// Responsive bottom chrome on the canvas: keeps the dock and the bottom-right islands on the same baseline as long as
+// they fit side by side (shifting the dock to the bottom-left on medium windows instead of hoisting the HUD & minimap
+// up into the middle of the screen); only stacks them snugly when the viewport is genuinely too narrow.
+let cvBottomRaf = 0;
+function layoutCanvasBottom() {
+  const b = document.body;
+  if (!b.classList.contains("canvas-page") || b.classList.contains("phone")) {
+    b.classList.remove("cv-dock-left", "cv-dock-stack");
+    b.style.removeProperty("--cv-br-bottom");
+    return;
+  }
+  const br = $(".cv-br-row");
+  const dockEl = b.classList.contains("dock-float") ? $("#dock-pill") : $("#dock");
+  const vw = innerWidth, bw = br?.offsetWidth || 0, dw = dockEl?.offsetWidth || 0, dh = dockEl?.offsetHeight || 54;
+  if (!bw || !dw) {
+    b.classList.remove("cv-dock-left", "cv-dock-stack");
+    b.style.removeProperty("--cv-br-bottom");
+    return;
+  }
+  const fitsCentered = dw + 2 * bw + 56 <= vw;
+  const fitsSideBySide = dw + bw + 36 <= vw;
+  b.classList.toggle("cv-dock-left", !fitsCentered && fitsSideBySide);
+  b.classList.toggle("cv-dock-stack", !fitsCentered && !fitsSideBySide);
+  if (!fitsCentered && !fitsSideBySide) b.style.setProperty("--cv-br-bottom", `${dh + 22}px`);
+  else b.style.removeProperty("--cv-br-bottom");
+}
+const scheduleCanvasBottom = () => {
+  if (cvBottomRaf) return;
+  cvBottomRaf = requestAnimationFrame(() => { cvBottomRaf = 0; layoutCanvasBottom(); });
+};
+addEventListener("resize", scheduleCanvasBottom);
 // Agent usage, bottom right (Maestri's "Agent Usage"): a mini ring per agent (its 5-hour session), a click opens rings and
 // bars for the session and the week. Numbers come from what each agent itself reported (GET /api/usage); none = no data.
 let usageData = null;
@@ -5538,6 +5571,7 @@ function usagePaint() {
     tips.push(u ? `${a.name}: session ${s ? `${s.p}%` : "--"}, weekly ${w ? `${w.p}%` : "--"}` : `${a.name}: no usage data`);
   }
   btn.title = tips.join("\n");
+  scheduleCanvasBottom();
 }
 async function usageLoad() {
   const r = await fetch("/api/usage").catch(() => null);
@@ -6960,6 +6994,7 @@ function render() {
   main.style.animation = "none"; main.offsetHeight; main.style.animation = "";
   topBar();
   PAGES[pg][0](arg);
+  scheduleCanvasBottom();
 }
 
 let captureMode = "daily";

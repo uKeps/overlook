@@ -3086,3 +3086,16 @@ test("unified canvas selection moves cards and Excalidraw sketches together with
   expect(appJs).toContain("orchSelected.clear(); orchSketchSelected.clear(); updateSelectionUI();");
   expect(appJs).toContain("if (!orchSelected.size && !orchSketchSelected.size) return;");
 });
+
+test("canvas bottom chrome aligns dock left on narrower windows instead of hoisting HUD and minimap mid-screen", () => {
+  const appJs = readFileSync(`${REPO}/app.js`, "utf8");
+  const appCss = readFileSync(`${REPO}/app.css`, "utf8");
+
+  expect(appJs).toContain("function layoutCanvasBottom()");
+  expect(appJs).toContain('b.classList.toggle("cv-dock-left", !fitsCentered && fitsSideBySide)');
+  expect(appJs).toContain('b.classList.toggle("cv-dock-stack", !fitsCentered && !fitsSideBySide)');
+  expect(appCss).toContain("body.canvas-page:not(.phone).cv-dock-left .dockwrap");
+  expect(appCss).toContain("body.canvas-page:not(.phone).cv-dock-stack .cv-br-row");
+  expect(appCss).not.toContain("body.canvas-page:not(.dock-float) .cv-br-row { bottom: 100px; }");
+  expect(appCss).not.toContain("body.canvas-page:not(.dock-float) .cv-map { bottom: 152px; }");
+});
