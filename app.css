@@ -319,8 +319,8 @@ a.row:hover, .row.hov:hover { background: var(--glass); }
 .theme-sw { display: grid; gap: 8px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--glass); text-align: left; font-size: 13px; transition: border-color .2s, transform .2s var(--ease); }
 .theme-sw:hover { transform: translateY(-2px); }
 .theme-sw.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.theme-sw .sw { display: flex; height: 34px; border-radius: 9px; overflow: hidden; background: var(--bg); padding: 6px; gap: 5px; }
-.theme-sw .sw i { flex: 1; border-radius: 5px; }
+.theme-sw .sw { display: flex; height: 34px; border-radius: 9px; overflow: hidden; background: var(--wall, var(--bg)); padding: 6px; gap: 5px; box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--ink) 12%, transparent); }
+.theme-sw .sw i { flex: 1; border-radius: 5px; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
 .ag h4 { font: 600 15px var(--display); }
 .ag small { color: var(--muted); font-size: 12px; display: block; }
 .ag .ft { display: flex; gap: 8px; margin-top: auto; align-items: center; flex-wrap: wrap; }
@@ -708,58 +708,125 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent) !importa
   --wall: radial-gradient(62% 72% at 10% 6%, #43309f 0%, transparent 62%), radial-gradient(56% 62% at 90% 10%, #0a63c2 0%, transparent 64%),
     radial-gradient(60% 66% at 82% 94%, #9a2a78 0%, transparent 62%), radial-gradient(56% 60% at 14% 96%, #0b6f73 0%, transparent 62%), radial-gradient(50% 50% at 50% 48%, #1c2a6e 0%, transparent 70%), #0c0d1a;
 }
-/* Light: only this theme has one (the others are dark palettes). data-look is "light" or "dark", resolved from the
-   setting and the system by index.html and applyLook. */
-html[data-look="light"][data-theme="overlook"], html[data-look="light"] [data-theme="overlook"] {
+/* Light: adaptive macOS themes (Overlook, Graphite, Sequoia, Sonoma) support both light and dark looks; classic
+   editor themes remain dark. data-look is "light" or "dark", resolved from the setting and system by index.html and applyLook. */
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]),
+html[data-look="light"] :is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) {
   color-scheme: light;
+  --sheet: color-mix(in srgb, #fff 56%, transparent);
+  --glass: color-mix(in srgb, #fff 52%, transparent); --glass-2: color-mix(in srgb, #fff 82%, transparent);
+  --material: color-mix(in srgb, #fff 64%, transparent);
+  --hairline: color-mix(in srgb, #fff 78%, transparent);
+  --float-shadow: 0 0 0 .5px rgba(20, 30, 70, .14), 0 16px 44px rgba(30, 40, 90, .18);
+  --win-shadow: 0 0 0 .5px rgb(20 30 70 / .16), 0 2px 6px rgb(30 40 90 / .08), 0 14px 36px rgb(30 40 90 / .14); --win-shadow-on: 0 0 0 .5px rgb(20 30 70 / .2), 0 4px 10px rgb(30 40 90 / .1), 0 28px 70px rgb(30 40 90 / .26);
+  --muted: color-mix(in srgb, var(--ink) 68%, transparent); --faint: color-mix(in srgb, var(--ink) 60%, transparent);
+  --map-dim: rgba(20, 30, 60, .14);
+}
+html[data-look="light"][data-theme="overlook"], html[data-look="light"] [data-theme="overlook"] {
   --bg: #eef1f8; --surface: #ffffff; --surface-2: #e9ebf2;
   --ink: #1d1d1f; --accent: #007aff; --accent-ink: #fff; --accent-2: #af52de;
   --ok: #1f8a3b; --bad: #d92c20; --warn: #b25e00;
   --p1: #007aff; --p2: #2aa3d8; --p3: #af52de; --p4: #28a745; --p5: #d9a400; --p6: #ff2d55;
   --wall: radial-gradient(62% 72% at 10% 6%, #c3b4ff 0%, transparent 62%), radial-gradient(56% 62% at 90% 10%, #9fd4ff 0%, transparent 64%),
     radial-gradient(60% 66% at 82% 94%, #ffc0de 0%, transparent 62%), radial-gradient(56% 60% at 14% 96%, #aeeedd 0%, transparent 62%), #eef1f8;
-  --sheet: color-mix(in srgb, #fff 56%, transparent);
-  --glass: color-mix(in srgb, #fff 52%, transparent); --glass-2: color-mix(in srgb, #fff 82%, transparent);
-  --material: color-mix(in srgb, #fff 62%, transparent);
-  --hairline: color-mix(in srgb, #fff 75%, transparent);
-  --float-shadow: 0 0 0 .5px rgba(20, 30, 70, .14), 0 16px 44px rgba(30, 40, 90, .18);
-  --win-shadow: 0 0 0 .5px rgb(20 30 70 / .16), 0 2px 6px rgb(30 40 90 / .08), 0 14px 36px rgb(30 40 90 / .14); --win-shadow-on: 0 0 0 .5px rgb(20 30 70 / .2), 0 4px 10px rgb(30 40 90 / .1), 0 28px 70px rgb(30 40 90 / .26);
-  --muted: color-mix(in srgb, var(--ink) 68%, transparent); --faint: color-mix(in srgb, var(--ink) 60%, transparent);
+}
+[data-theme="graphite"] {
+  --bg: #101114; --surface: #1b1c20; --surface-2: #292a30;
+  --ink: #f2f2f5; --accent: #9a9da8; --accent-ink: #101114; --accent-2: #76839b;
+  --ok: #30d158; --bad: #ff453a; --warn: #ffd60a;
+  --p1: #9a9da8; --p2: #64d2ff; --p3: #a78bfa; --p4: #30d158; --p5: #ffd60a; --p6: #ff6961;
+  --wall: radial-gradient(68% 72% at 14% 8%, #2a2d36 0%, transparent 64%), radial-gradient(58% 64% at 88% 12%, #232732 0%, transparent 62%),
+    radial-gradient(62% 62% at 78% 92%, #25252b 0%, transparent 64%), radial-gradient(55% 58% at 18% 90%, #1d2128 0%, transparent 64%), #101114;
+  --amb-blend: luminosity; --amb-opacity: .45;
+}
+html[data-look="light"][data-theme="graphite"], html[data-look="light"] [data-theme="graphite"] {
+  --bg: #f1f2f5; --surface: #ffffff; --surface-2: #e5e7ec;
+  --ink: #1d1d1f; --accent: #555964; --accent-ink: #fff; --accent-2: #6e7788;
+  --ok: #1f8a3b; --bad: #d92c20; --warn: #b25e00;
+  --p1: #555964; --p2: #3b82b8; --p3: #7c6ca8; --p4: #2d8a4e; --p5: #c28e0e; --p6: #c94a5a;
+  --wall: radial-gradient(68% 74% at 12% 8%, #dde1eb 0%, transparent 62%), radial-gradient(58% 64% at 88% 14%, #e5e7ee 0%, transparent 62%),
+    radial-gradient(62% 64% at 80% 92%, #d8dce6 0%, transparent 62%), radial-gradient(56% 58% at 16% 94%, #e8eaef 0%, transparent 62%), #f1f2f5;
+}
+[data-theme="sequoia"] {
+  --bg: #0b1210; --surface: #151f1c; --surface-2: #22302b;
+  --ink: #edf4f1; --accent: #34c789; --accent-ink: #071610; --accent-2: #5ac8fa;
+  --ok: #34c789; --bad: #ff5c57; --warn: #f5c953;
+  --p1: #34c789; --p2: #5ac8fa; --p3: #8fa8ff; --p4: #68d391; --p5: #f5c953; --p6: #f28b82;
+  --wall: radial-gradient(62% 72% at 12% 8%, #164839 0%, transparent 62%), radial-gradient(56% 64% at 88% 12%, #133c4d 0%, transparent 64%),
+    radial-gradient(60% 66% at 80% 92%, #1c3a32 0%, transparent 62%), radial-gradient(56% 60% at 16% 94%, #22352c 0%, transparent 62%), #0b1210;
+  --amb-blend: luminosity; --amb-opacity: .5;
+}
+html[data-look="light"][data-theme="sequoia"], html[data-look="light"] [data-theme="sequoia"] {
+  --bg: #ecf2ef; --surface: #ffffff; --surface-2: #dfeae4;
+  --ink: #17211d; --accent: #1d8a5c; --accent-ink: #fff; --accent-2: #24829c;
+  --ok: #1d8a5c; --bad: #d92c20; --warn: #ad6500;
+  --p1: #1d8a5c; --p2: #24829c; --p3: #5b72c9; --p4: #2c9669; --p5: #c48a10; --p6: #d14d5b;
+  --wall: radial-gradient(64% 72% at 10% 8%, #b9e4d1 0%, transparent 62%), radial-gradient(56% 64% at 88% 12%, #bde3ee 0%, transparent 64%),
+    radial-gradient(60% 66% at 82% 94%, #cde5d6 0%, transparent 62%), radial-gradient(56% 60% at 14% 94%, #d6e7db 0%, transparent 62%), #ecf2ef;
+}
+[data-theme="sonoma"] {
+  --bg: #141013; --surface: #211a1f; --surface-2: #32272f;
+  --ink: #f6f0ec; --accent: #ff9f5a; --accent-ink: #1a100c; --accent-2: #e06d94;
+  --ok: #4cd97b; --bad: #ff5c57; --warn: #ffd166;
+  --p1: #ff9f5a; --p2: #e06d94; --p3: #b78bfa; --p4: #52c987; --p5: #ffd166; --p6: #ff6b7a;
+  --wall: radial-gradient(62% 72% at 12% 8%, #5e2c45 0%, transparent 62%), radial-gradient(56% 64% at 88% 12%, #6b3b24 0%, transparent 64%),
+    radial-gradient(60% 66% at 80% 92%, #4a2846 0%, transparent 62%), radial-gradient(56% 60% at 16% 94%, #4f3128 0%, transparent 62%), #141013;
+  --amb-blend: luminosity; --amb-opacity: .5;
+}
+html[data-look="light"][data-theme="sonoma"], html[data-look="light"] [data-theme="sonoma"] {
+  --bg: #f6f1ec; --surface: #ffffff; --surface-2: #ebe2da;
+  --ink: #221a17; --accent: #c75b1c; --accent-ink: #fff; --accent-2: #b44b7a;
+  --ok: #1f8a3b; --bad: #d92c20; --warn: #b25e00;
+  --p1: #c75b1c; --p2: #b44b7a; --p3: #7d5cc6; --p4: #288a54; --p5: #c9890e; --p6: #d6455d;
+  --wall: radial-gradient(64% 72% at 10% 8%, #f8cfba 0%, transparent 62%), radial-gradient(56% 64% at 88% 12%, #f2c4db 0%, transparent 64%),
+    radial-gradient(60% 66% at 82% 94%, #f5dfb8 0%, transparent 62%), radial-gradient(56% 60% at 14% 94%, #e5cff0 0%, transparent 62%), #f6f1ec;
 }
 [data-theme="tokyo-night"] {
   --bg: #16161e; --surface: #1a1b26; --surface-2: #292e42; --ink: #c0caf5;
   --accent: #7aa2f7; --accent-ink: #16161e; --accent-2: #bb9af7; --ok: #9ece6a; --bad: #f7768e; --warn: #e0af68;
   --p1: #7aa2f7; --p2: #bb9af7; --p3: #7dcfff; --p4: #9ece6a; --p5: #e0af68; --p6: #f7768e;
+  --wall: radial-gradient(64% 68% at 14% 8%, #24315e 0%, transparent 62%), radial-gradient(58% 60% at 88% 16%, #342657 0%, transparent 64%),
+    radial-gradient(56% 60% at 78% 92%, #1d354f 0%, transparent 62%), #16161e;
   --amb-blend: luminosity; --amb-opacity: .55;
 }
 [data-theme="dracula"] {
   --bg: #191a21; --surface: #21222c; --surface-2: #343746; --ink: #f8f8f2;
   --accent: #bd93f9; --accent-ink: #191a21; --accent-2: #8be9fd; --ok: #50fa7b; --bad: #ff5555; --warn: #f1fa8c;
   --p1: #bd93f9; --p2: #ff79c6; --p3: #8be9fd; --p4: #50fa7b; --p5: #f1fa8c; --p6: #ffb86c;
+  --wall: radial-gradient(64% 68% at 14% 8%, #3a2a5c 0%, transparent 62%), radial-gradient(58% 60% at 88% 16%, #203d4d 0%, transparent 64%),
+    radial-gradient(56% 60% at 78% 92%, #442542 0%, transparent 62%), #191a21;
   --amb-blend: luminosity; --amb-opacity: .55;
 }
 [data-theme="catppuccin-mocha"] {
   --bg: #11111b; --surface: #181825; --surface-2: #313244; --ink: #cdd6f4;
   --accent: #cba6f7; --accent-ink: #11111b; --accent-2: #89b4fa; --ok: #a6e3a1; --bad: #f38ba8; --warn: #f9e2af;
   --p1: #cba6f7; --p2: #89b4fa; --p3: #f5c2e7; --p4: #a6e3a1; --p5: #f9e2af; --p6: #fab387;
+  --wall: radial-gradient(64% 68% at 14% 8%, #342952 0%, transparent 62%), radial-gradient(58% 60% at 88% 16%, #233359 0%, transparent 64%),
+    radial-gradient(56% 60% at 78% 92%, #3d2842 0%, transparent 62%), #11111b;
   --amb-blend: luminosity; --amb-opacity: .55;
 }
 [data-theme="rose-pine"] {
   --bg: #12101b; --surface: #191724; --surface-2: #26233a; --ink: #e0def4;
   --accent: #ebbcba; --accent-ink: #191724; --accent-2: #9ccfd8; --ok: #9ccfd8; --bad: #eb6f92; --warn: #f6c177;
   --p1: #ebbcba; --p2: #c4a7e7; --p3: #9ccfd8; --p4: #31748f; --p5: #f6c177; --p6: #eb6f92;
+  --wall: radial-gradient(64% 68% at 14% 8%, #422b3d 0%, transparent 62%), radial-gradient(58% 60% at 88% 16%, #1f3947 0%, transparent 64%),
+    radial-gradient(56% 60% at 78% 92%, #34284a 0%, transparent 62%), #12101b;
   --amb-blend: luminosity; --amb-opacity: .55;
 }
 [data-theme="gruvbox"] {
   --bg: #1d2021; --surface: #282828; --surface-2: #3c3836; --ink: #ebdbb2;
   --accent: #fe8019; --accent-ink: #1d2021; --accent-2: #83a598; --ok: #b8bb26; --bad: #fb4934; --warn: #fabd2f;
   --p1: #fe8019; --p2: #83a598; --p3: #d3869b; --p4: #b8bb26; --p5: #fabd2f; --p6: #8ec07c;
+  --wall: radial-gradient(64% 68% at 14% 8%, #4c2e1c 0%, transparent 62%), radial-gradient(58% 60% at 88% 16%, #243a35 0%, transparent 64%),
+    radial-gradient(56% 60% at 78% 92%, #40321e 0%, transparent 62%), #1d2021;
   --amb-blend: luminosity; --amb-opacity: .55;
 }
 [data-theme="nord"] {
   --bg: #242933; --surface: #2e3440; --surface-2: #434c5e; --ink: #eceff4;
   --accent: #88c0d0; --accent-ink: #242933; --accent-2: #b48ead; --ok: #a3be8c; --bad: #bf616a; --warn: #ebcb8b;
   --p1: #88c0d0; --p2: #b48ead; --p3: #81a1c1; --p4: #a3be8c; --p5: #ebcb8b; --p6: #d08770;
+  --wall: radial-gradient(64% 68% at 14% 8%, #2c4152 0%, transparent 62%), radial-gradient(58% 60% at 88% 16%, #3d354f 0%, transparent 64%),
+    radial-gradient(56% 60% at 78% 92%, #2b3c4b 0%, transparent 62%), #242933;
   --amb-blend: luminosity; --amb-opacity: .55;
 }
 
@@ -1098,48 +1165,67 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 @property --bg-eff-alpha { syntax: "*"; inherits: false; }
 .orch-canvas.free {
   --bg-step: 22px;
-  --bg-dot-alpha: 11%;
+  --bg-dot-alpha: 13%;
   --bg-dot-r: 1px;
   --bg-lod: 1;
   --bg-eff-alpha: calc(var(--bg-dot-alpha) * var(--bg-lod, 1));
-  border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
-  background-color: color-mix(in srgb, var(--bg) 72%, transparent);
+  border: 1px solid var(--hairline);
+  background-color: color-mix(in srgb, var(--bg) 56%, transparent);
   background-image: radial-gradient(color-mix(in srgb, var(--ink) var(--bg-eff-alpha), transparent) var(--bg-dot-r), transparent var(--bg-dot-r));
   background-position: 0 0;
   background-size: 22px 22px;
   cursor: grab;
-  transition: background-color .2s var(--ease);
+  transition: background-color .25s var(--ease);
 }
 .orch-canvas.free[data-bg="dots"] {
   --bg-step: 22px;
-  --bg-dot-alpha: 11%;
+  --bg-dot-alpha: 13%;
   --bg-dot-r: 1px;
 }
 .orch-canvas.free[data-bg="sparse"] {
   --bg-step: 44px;
-  --bg-dot-alpha: 10%;
-  --bg-dot-r: 0.85px;
-  background-color: color-mix(in srgb, var(--bg) 76%, transparent);
+  --bg-dot-alpha: 11%;
+  --bg-dot-r: 0.9px;
+  background-color: color-mix(in srgb, var(--bg) 66%, transparent);
 }
 .orch-canvas.free[data-bg="grid"] {
   --bg-step: 32px;
-  --bg-dot-alpha: 7%;
-  background-color: color-mix(in srgb, var(--bg) 76%, transparent);
+  --bg-dot-alpha: 6.5%;
+  background-color: color-mix(in srgb, var(--bg) 62%, transparent);
   background-image:
     linear-gradient(to right, color-mix(in srgb, var(--ink) var(--bg-eff-alpha), transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in srgb, var(--ink) var(--bg-eff-alpha), transparent) 1px, transparent 1px);
 }
 .orch-canvas.free[data-bg="plain"] {
-  background-color: color-mix(in srgb, var(--surface) 82%, var(--bg));
-  background-image: none;
+  background-color: color-mix(in srgb, var(--surface) 74%, var(--bg));
+  background-image: radial-gradient(90% 60% at 50% 0%, color-mix(in srgb, var(--ink) 3.5%, transparent), transparent 72%);
 }
 .orch-canvas.free[data-bg="ambient"] {
-  background-color: color-mix(in srgb, var(--bg) 38%, transparent);
+  background-color: color-mix(in srgb, var(--bg) 22%, transparent);
   background-image: none;
-  border-color: color-mix(in srgb, var(--ink) 10%, transparent);
+  border-color: var(--hairline);
 }
 html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
-  background-color: color-mix(in srgb, var(--surface) 35%, var(--bg));
+  background-color: color-mix(in srgb, var(--bg) 24%, transparent);
+}
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free {
+  background-color: color-mix(in srgb, var(--bg) 48%, transparent);
+  --bg-dot-alpha: 14%;
+}
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="sparse"] {
+  background-color: color-mix(in srgb, var(--bg) 58%, transparent);
+  --bg-dot-alpha: 12%;
+}
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="grid"] {
+  background-color: color-mix(in srgb, var(--bg) 54%, transparent);
+  --bg-dot-alpha: 5.5%;
+}
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="plain"] {
+  background-color: color-mix(in srgb, var(--surface) 64%, var(--bg));
+  background-image: radial-gradient(90% 60% at 50% 0%, color-mix(in srgb, #fff 50%, transparent), transparent 72%);
+}
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="ambient"] {
+  background-color: color-mix(in srgb, #fff 18%, transparent);
 }
 .orch-canvas.free.panning { cursor: grabbing; user-select: none; }
 .orch-plane.free {
@@ -1286,7 +1372,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-sticky-ed:not(:focus) a { cursor: pointer; }
 .orch-sticky-ed a { color: color-mix(in srgb, var(--note) 75%, var(--ink)); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--note) 40%, transparent); text-underline-offset: .18em; cursor: text; }
 .orch-sticky-ed code { font: calc(.88em / var(--font-k)) var(--mono); padding: .08em .35em; border-radius: .3em; background: color-mix(in srgb, var(--note) 10%, color-mix(in srgb, var(--ink) 5%, transparent)); }
-.orch-sticky-ed pre { padding: .7em .85em; border-radius: .5em; background: rgba(0, 0, 0, .28); overflow-x: auto; white-space: pre; font: calc(.85em / var(--font-k))/1.5 var(--mono); }
+.orch-sticky-ed pre { padding: .7em .85em; border-radius: .5em; background: color-mix(in srgb, var(--ink) 7%, transparent); overflow-x: auto; white-space: pre; font: calc(.85em / var(--font-k))/1.5 var(--mono); }
 .orch-sticky-ed pre code { background: none; padding: 0; font-size: 1em; }
 .orch-sticky-ed blockquote { padding: .1em 0 .1em .85em; border-left: 2px solid color-mix(in srgb, var(--note) 55%, transparent); color: var(--muted); }
 .orch-sticky-ed hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--note) 20%, var(--line)); margin: calc(var(--note-gap) + .4em) 0; }
@@ -1296,9 +1382,9 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 /* The format bar: under the text while you write in it (the text keeps its room at the foot, so leaving doesn't move it) */
 .note-fmt {
   position: absolute; left: 50%; bottom: 8px; z-index: 2; display: flex; align-items: center; gap: 1px; padding: 3px; max-width: calc(100% - 14px);
-  border-radius: 10px; border: 1px solid color-mix(in srgb, var(--note) 22%, color-mix(in srgb, var(--ink) 7%, transparent));
-  background: color-mix(in srgb, var(--note) 9%, color-mix(in srgb, var(--surface) 94%, #000));
-  box-shadow: 0 8px 22px rgba(0, 0, 0, .42); font: 500 12px var(--body); white-space: nowrap;
+  border-radius: 12px; border: 1px solid var(--hairline);
+  background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy);
+  box-shadow: var(--float-shadow); font: 500 12px var(--body); white-space: nowrap;
   opacity: 0; pointer-events: none; transform: translate(-50%, 8px); transition: opacity var(--t3) var(--ease), transform var(--t4) var(--ease);
 }
 .orch-sticky-wrap:focus-within .note-fmt { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
@@ -1311,7 +1397,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .note-fmt .note-fmt-blk { width: 40px; padding: 0 4px 0 6px; color: var(--ink); }
 .note-fmt .note-fmt-blk b { font: 600 12px var(--display); }
 .note-fmt > i { flex: none; width: 1px; height: 16px; margin: 0 3px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
-.note-fmt .note-url { display: none; width: 230px; max-width: 100%; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: rgba(0, 0, 0, .25); color: var(--ink); font: 400 12.5px var(--body); outline: none; }
+.note-fmt .note-url { display: none; width: 230px; max-width: 100%; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); font: 400 12.5px var(--body); outline: none; }
 .note-fmt .note-url:focus { box-shadow: none; border: 0 !important; caret-color: var(--note); }
 .note-fmt.url > :not(.note-url) { display: none; }
 .note-fmt.url .note-url { display: block; }
@@ -1360,16 +1446,15 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   border: 1px solid var(--hairline); border-radius: 18px;
   box-shadow: var(--float-shadow);
 }
-/* top left: the ☰ menu (pages are in the dock, as on every page) */
+/* top left: canvas switcher pill (pages live in the dock, canvas tools in the HUD and right-click menu) */
 .cv-tl { top: 10px; left: 10px; height: 40px; padding: 3px; display: flex; border-radius: 999px; }
 .cv-tl-btn {
   height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 999px;
   color: var(--muted); font: 500 13px var(--body); transition: color .15s, background .15s;
 }
-.cv-tl-btn:first-child { flex: none; width: 32px; }
 .cv-tl-btn:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 /* the canvas's name: its menu switches, makes and renames canvases */
-.cv-name { padding: 0 12px 0 8px; max-width: 220px; }
+.cv-name { padding: 0 14px; max-width: 220px; }
 .cv-name[hidden] { display: none; }
 .cv-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-rename { width: 160px; height: 32px; padding: 0 10px; border: 0; border-radius: 999px; outline: 1px solid var(--accent);
@@ -1385,7 +1470,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 .orch-hud.cv-br { top: auto; left: auto; translate: none; max-width: none; }
 .cv-usage { height: 42px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; transition: background .18s var(--ease); }
 .cv-usage[hidden] { display: none; }
-.cv-usage:hover, .cv-usage[aria-expanded="true"] { background: color-mix(in srgb, var(--surface) 80%, #333); }
+.cv-usage:hover, .cv-usage[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 9%, var(--material)); }
 .u-ring { flex: none; rotate: -90deg; }
 .u-ring circle { fill: none; stroke-width: 3.5; }
 .u-track { stroke: color-mix(in srgb, var(--ink) 10%, transparent); }
@@ -1397,7 +1482,7 @@ html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
 /* the panel rises from the button */
 .cv-usage-panel {
   right: 0; bottom: calc(100% + 8px); width: 300px; max-width: calc(100vw - 24px); padding: 6px;
-  border-radius: 12px; font: 500 13px var(--body); color: var(--ink);
+  border-radius: 16px; font: 500 13px var(--body); color: var(--ink);
   opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(6px) scale(.98); transform-origin: right bottom;
   transition: opacity var(--t2) var(--ease-in), transform var(--t2) var(--ease-in), visibility 0s var(--t2);
 }
@@ -2016,8 +2101,12 @@ body.canvas-full .orch-work { gap: 0; }
 }
 .bg-sw[data-sw="plain"] { background: color-mix(in srgb, var(--surface) 85%, var(--bg)); }
 .bg-sw[data-sw="ambient"] {
-  background: radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%),
-    color-mix(in srgb, var(--bg) 40%, transparent);
+  background: var(--wall, radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%), color-mix(in srgb, var(--bg) 40%, transparent));
+}
+.ctx-theme {
+  display: block; width: 14px; height: 14px; border-radius: 50%; flex: none;
+  background: linear-gradient(135deg, var(--accent) 0 52%, var(--accent-2) 52% 100%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent);
 }
 
 /* empty canvas: just the hint over the dot grid */
@@ -2117,7 +2206,8 @@ body.canvas-page.dock-float .orch-canvas.tiled { padding-bottom: 70px; }
 /* the task bar floats under the tools while it's open (✦), and folds away once a task started */
 body.canvas-page .orch-deck {
   position: absolute; z-index: 40; top: 60px; left: 50%; translate: -50% 0; width: min(760px, calc(100% - 24px));
-  display: none; border-radius: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+  display: none; border-radius: 18px; background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy);
+  border: 1px solid var(--hairline); box-shadow: var(--float-shadow);
 }
 body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) var(--ease); }
 @keyframes cv-pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
@@ -2148,8 +2238,9 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
 .draw-box { border-width: 1px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .ns-sheet {
   position: fixed; z-index: 990; width: min(340px, calc(100vw - 16px)); padding: 12px; display: flex; flex-direction: column; gap: 10px;
-  background: color-mix(in srgb, var(--surface) 96%, #000); border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); border-radius: 14px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, .55); font: 500 13px var(--body); animation: ns-in var(--t2) var(--ease);
+  background: var(--material); backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy);
+  border: 1px solid var(--hairline); border-radius: 18px;
+  box-shadow: var(--float-shadow); font: 500 13px var(--body); animation: ns-in var(--t2) var(--ease);
   transition: opacity var(--t2) var(--ease-in), transform var(--t2) var(--ease-in);
 }
 .ns-sheet.out { opacity: 0; transform: scale(.97); pointer-events: none; }
@@ -2218,7 +2309,7 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
 .win-title.editing { pointer-events: auto; }
 .win-rename {
   width: min(260px, 100%); height: 22px; padding: 0 8px; border-radius: 6px; outline: none;
-  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); background: rgba(0, 0, 0, .35); color: var(--ink); font: 500 12px var(--body);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--ink); font: 500 12px var(--body);
 }
 .orch-pane.locked .orch-resize { display: none !important; }
 .orch-plane.free .orch-pane.locked .orch-head { cursor: default; }
@@ -2227,9 +2318,9 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
    A window onto the canvas: its dot grid, the cards as coloured blocks, everything off screen dimmed around a white frame. */
 .cv-map {
   right: 12px; bottom: 64px; width: 252px; height: 172px; overflow: hidden; border-radius: 16px;
-  background-color: color-mix(in srgb, var(--surface) 90%, transparent);
+  background-color: var(--material);
   background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px); background-size: 12px 12px;
-  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy);
   animation: cv-pop var(--t2) var(--ease);
 }
 .cv-map svg { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
@@ -2241,11 +2332,11 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
 .cv-map .mb.s-done { fill: var(--ok); }
 .cv-map .mb.m-sticky { fill: var(--warn); }
 .cv-map .mb:is(.m-task, .m-agent) { fill: var(--accent); }
-.cv-map .mb.on { stroke: #fff; stroke-width: 1.5; }
+.cv-map .mb.on { stroke: var(--ink); stroke-width: 1.5; }
 .cv-map .mb:hover { filter: brightness(1.18); }
-.cv-map .map-dim { fill: rgba(0, 0, 0, .42); pointer-events: none; }
+.cv-map .map-dim { fill: var(--map-dim, rgba(0, 0, 0, .38)); pointer-events: none; }
 /* (not .frame: that class is the embedded apps' iframe, and its CSS height would stretch an SVG rect) */
-.cv-map .map-frame { fill: color-mix(in srgb, #fff 4%, transparent); stroke: color-mix(in srgb, var(--ink) 92%, transparent); stroke-width: 1.5; pointer-events: none; }
+.cv-map .map-frame { fill: color-mix(in srgb, var(--surface) 14%, transparent); stroke: color-mix(in srgb, var(--ink) 82%, transparent); stroke-width: 1.5; pointer-events: none; }
 .cv-map.dragging svg, .cv-map.dragging .mb { cursor: grabbing; }
 /* close: a small quiet glyph in the corner, like the cards' tools; a faint tile only under the pointer */
 .cv-map-x {
@@ -2662,6 +2753,7 @@ html[data-ui="minimal"] .cal .cal-side { margin-left: auto; }
 .ctx-dot.tint { width: 12px; height: 12px; filter: none; } /* a theme color as it is, not an Excalidraw one */
 .orch-sketchbar .sketch-c.on i { outline: 2px solid var(--accent); outline-offset: 2px; }
 .orch-ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; filter: invert(93%) hue-rotate(180deg); }
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) :is(.orch-sketchbar .sketch-c i, .ctx-dot:not(.tint), .orch-ink) { filter: none; }
 .orch-ink polyline { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .cv-map .map-ink { fill: none; stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .orch-sketch-box { position: absolute; z-index: 7; pointer-events: none; border: 1px solid #6965db; background: rgba(105, 101, 219, .08); border-radius: 2px; }
@@ -2680,11 +2772,11 @@ html[data-ui="minimal"] .cal .cal-side { margin-left: auto; }
 .orch-br-btn.on { color: var(--accent); }
 .orch-br-addr {
   position: relative; flex: 1; min-width: 0; height: 26px; margin: 0 6px; border-radius: 999px; cursor: text;
-  background: color-mix(in srgb, var(--ink) 45%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 5%, transparent);
+  background: color-mix(in srgb, var(--ink) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
   transition: background .15s, box-shadow .15s;
 }
-.orch-br-addr:hover { background: color-mix(in srgb, var(--ink) 65%, transparent); }
-.orch-br-addr:focus-within { background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+.orch-br-addr:hover { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.orch-br-addr:focus-within { background: color-mix(in srgb, var(--surface) 82%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
 .orch-br-url {
   width: 100%; height: 100%; padding: 0 14px; border: 0; background: none; outline: none; color: var(--ink); font: 400 12.5px var(--body);
 }
@@ -2729,7 +2821,7 @@ body.alt-held .orch-br-view.wv webview { pointer-events: none; } /* Alt+drag mov
 .orch-br.bv { display: flex; flex-direction: column; }
 .bv-strip {
   flex: none; display: flex; align-items: flex-end; gap: 2px; height: 42px; padding: 9px 8px 0; overflow: hidden;
-  background: color-mix(in srgb, var(--win-bg) 62%, #000);
+  background: color-mix(in srgb, var(--surface-2) 72%, var(--bg));
 }
 .bv-tab {
   position: relative; flex: 0 1 230px; min-width: 52px; height: 33px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 11px;
