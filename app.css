@@ -1590,7 +1590,7 @@ html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [da
   display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 999px;
 }
 /* bottom right: agent usage, then the view */
-.cv-br-row { position: absolute; z-index: 16; bottom: 12px; right: 12px; max-width: calc(100% - 24px); display: flex; align-items: flex-end; gap: 8px; }
+.cv-br-row { position: absolute; z-index: 16; bottom: 12px; right: 12px; max-width: calc(100% - 24px); display: flex; align-items: flex-end; gap: 8px; transition: bottom var(--t3) var(--ease); }
 .cv-br-row > .cv-island { position: relative; }
 .cv-br-row > .cv-usage-panel { position: absolute; }
 .orch-hud.cv-br { top: auto; left: auto; translate: none; max-width: none; }
@@ -2325,10 +2325,20 @@ body.canvas-page .orch-work { gap: 0; }
 body.canvas-page .orch-canvas { border-radius: 0; border: 0; }
 body.canvas-page .orch-canvas.tiled { padding: 60px 10px 100px; } /* the split's panes end above the dock */
 body.canvas-page.dock-float .orch-canvas.tiled { padding-bottom: 70px; }
-/* a phone: the dock spans the bottom, so the view bar and the map sit above it */
-@media (max-width: 760px) { body.canvas-page .cv-br-row { bottom: 84px; } body.canvas-page .cv-map { bottom: 136px; } }
-/* a pinned dock (~600px wide) meets the view bar below ~1280px: the view bar and the map rise above it */
-@media (max-width: 1280px) { body.canvas-page:not(.dock-float) .cv-br-row { bottom: 100px; } body.canvas-page:not(.dock-float) .cv-map { bottom: 152px; } }
+/* Keep the dock aligned with the bottom-right canvas islands on the same baseline */
+body.canvas-page:not(.phone) .dockwrap { bottom: 12px; transition: left var(--t3) var(--ease), translate var(--t3) var(--ease); }
+body.canvas-page:not(.phone) .dockwrap.float:is(:hover, :focus-within, .open) { z-index: 25; }
+/* Medium/narrower windows: shift the dock cleanly to bottom-left instead of hoisting the HUD and minimap mid-screen */
+body.canvas-page:not(.phone).cv-dock-left .dockwrap { left: 12px; translate: 0 0; }
+body.canvas-page:not(.phone).cv-dock-left .dockwrap.float .dock { left: 0; translate: 0 0; transform-origin: 0% 100%; }
+/* Truly narrow viewports where dock + bottom-right row cannot fit side by side: stack snugly right above the dock */
+body.canvas-page:not(.phone).cv-dock-stack .cv-br-row { bottom: var(--cv-br-bottom, 74px); }
+body.canvas-page:not(.phone).cv-dock-stack .cv-map { bottom: calc(var(--cv-br-bottom, 74px) + 52px); width: 196px; height: 132px; }
+/* a phone: the tab bar spans the bottom, so the view bar and the map sit snugly above it */
+body.canvas-page.phone .cv-br-row { bottom: 76px; }
+body.canvas-page.phone .cv-map { bottom: 128px; width: 184px; height: 126px; }
+@media (max-width: 1100px), (max-height: 680px) { body.canvas-page .cv-map { width: 212px; height: 142px; } }
+@media (max-height: 480px) { body.canvas-page.cv-dock-stack .cv-map { width: 164px; height: 108px; } }
 /* the task bar floats under the tools while it's open (✦), and folds away once a task started */
 body.canvas-page .orch-deck {
   position: absolute; z-index: 40; top: 60px; left: 50%; translate: -50% 0; width: min(760px, calc(100% - 24px));
@@ -2448,6 +2458,7 @@ body.canvas-page .orch-deck.show { display: block; animation: cv-pop var(--t2) v
   background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px); background-size: 12px 12px;
   backdrop-filter: var(--vibrancy); -webkit-backdrop-filter: var(--vibrancy);
   animation: cv-pop var(--t2) var(--ease);
+  transition: bottom var(--t3) var(--ease), width var(--t3) var(--ease), height var(--t3) var(--ease);
 }
 .cv-map svg { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
 .cv-map .mb { fill: color-mix(in srgb, var(--ink) 55%, transparent); cursor: pointer; transition: filter .15s; }
