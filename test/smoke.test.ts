@@ -2973,3 +2973,39 @@ test("upgraded agent comms, notes, Excalidraw sketch tools, and vault raw endpoi
   a.ws.close(); b.ws.close();
   for (const id of ["t_up_a", "t_up_b"]) await post("/api/pty/close", { id });
 });
+
+test("macOS minimalist themes (dark + light), translucent minimal ambient canvas, and in-canvas theme switcher", () => {
+  const appJs = readFileSync(`${REPO}/app.js`, "utf8");
+  const appCss = readFileSync(`${REPO}/app.css`, "utf8");
+
+  // 1. Adaptive macOS themes exist in both app.js (THEMES + LIGHT_THEMES) and app.css (dark + light palettes)
+  for (const [id, label] of [["overlook", "Overlook"], ["graphite", "Graphite"], ["sequoia", "Sequoia"], ["sonoma", "Sonoma"]]) {
+    expect(appJs).toContain(`["${id}", "${label}"]`);
+    expect(appCss).toContain(`[data-theme="${id}"]`);
+    expect(appCss).toContain(`html[data-look="light"][data-theme="${id}"]`);
+  }
+  expect(appJs).toContain('const LIGHT_THEMES = new Set(["overlook", "graphite", "sequoia", "sonoma"]);');
+  expect(appJs).toContain('const isLightTheme = () => document.documentElement.dataset.look === "light" && LIGHT_THEMES.has(document.documentElement.dataset.theme || "overlook");');
+
+  // 2. Minimal mode keeps ambient canvas translucent so the macOS wallpaper shows through
+  const minAmb = appCss.match(/html\[data-ui="minimal"\]\s+\.orch-canvas\.free\[data-bg="ambient"\]\s*\{[^}]+\}/)?.[0] || "";
+  expect(minAmb).toContain("transparent");
+
+  // 3. Canvas chrome uses macOS glass tokens (no hardcoded #000/#333 breaks in light mode)
+  for (const sel of [".ns-sheet", ".cv-map", "body.canvas-page .orch-deck", ".note-fmt"]) {
+    const block = appCss.match(new RegExp(`^${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{[^}]+\\}`, "m"))?.[0] || "";
+    expect(block).toContain("var(--material)");
+    expect(block).toContain("var(--vibrancy)");
+    expect(block).not.toContain("#000");
+  }
+  expect(appCss).not.toContain("var(--surface) 80%, #333");
+
+  // 4. Canvas exposes Theme & Appearance switcher in HUD and right-click menu, removes top-left hamburger menu, and syncs Excalidraw theme
+  expect(appJs).toContain('b("orch-theme-menu", "palette"');
+  expect(appJs).toContain('"orch-theme-menu": (el) => ctxAt(el, canvasThemeMenuItems()),');
+  expect(appJs).toContain('{ label: "Theme", ic: "palette", sub: themeItems() },');
+  expect(appJs).toContain('{ label: "Appearance", ic: "palette", sub: lookItems() },');
+  expect(appJs).not.toContain('data-act="cv-menu"');
+  expect(appJs).toContain('data-act="cv-canvases"');
+  expect(appJs).toContain("exportWithDarkMode: !light");
+});

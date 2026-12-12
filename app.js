@@ -5,9 +5,19 @@ const main = $("#main");
 // on Agents a list of the PC's terminals instead of the canvas.
 const phoneMq = matchMedia("(max-width: 700px) and (pointer: coarse)");
 // Light or dark: "auto" follows the system. The page's first paint sets data-look (index.html); this keeps it in step.
+const LIGHT_THEMES = new Set(["overlook", "graphite", "sequoia", "sonoma"]);
+const isLightTheme = () => document.documentElement.dataset.look === "light" && LIGHT_THEMES.has(document.documentElement.dataset.theme || "overlook");
 const lookMq = matchMedia("(prefers-color-scheme: light)");
 let lookMode = (() => { try { return localStorage.getItem("overlook.look") || "auto"; } catch { return "auto"; } })();
-const applyLook = () => { document.documentElement.dataset.look = lookMode === "auto" ? (lookMq.matches ? "light" : "dark") : lookMode; };
+function syncSketchTheme() {
+  const th = isLightTheme() ? "light" : "dark";
+  if (typeof sketchApi !== "undefined" && sketchApi) sketchApi.updateScene({ appState: { theme: th }, captureUpdate: "NEVER" });
+  if (typeof paintSketchSvg === "function" && $("#orch-sketch-svg")) paintSketchSvg();
+}
+const applyLook = () => {
+  document.documentElement.dataset.look = lookMode === "auto" ? (lookMq.matches ? "light" : "dark") : lookMode;
+  syncSketchTheme();
+};
 lookMq.addEventListener("change", applyLook);
 document.body.classList.toggle("phone", phoneMq.matches);
 phoneMq.addEventListener("change", () => { document.body.classList.toggle("phone", phoneMq.matches); topBar(); render(); });
@@ -77,6 +87,7 @@ const I = {
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', type: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
   clear: '<path d="M4 6h16M7 12h10M10 18h4"/>', branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-12 3-12 8"/>', map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
   canvasBg: '<circle cx="6" cy="6" r="1.3"/><circle cx="12" cy="6" r="1.3"/><circle cx="18" cy="6" r="1.3"/><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/><circle cx="6" cy="18" r="1.3"/><circle cx="12" cy="18" r="1.3"/><circle cx="18" cy="18" r="1.3"/>',
+  palette: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" opacity=".28"/><circle cx="8.5" cy="9.5" r="1.2"/><circle cx="8.5" cy="14.5" r="1.2"/>',
 };
 const icon = (n, s = 20) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || I.services}</svg>`;
 
@@ -343,7 +354,7 @@ const CAL_ACTIONS = {
   "cal-del": async (el) => { await api("/api/calendar/delete", { date: el.dataset.date, time: el.dataset.time, title: el.dataset.title }).catch((e) => toast(e.message)); D = await api("/api"); calRender(); },
   "sched-del": async (el) => { await api("/api/schedule/delete", { id: el.dataset.id }).catch((e) => toast(e.message)); S = await api("/api/system"); calRender(); },
   "set-cal": (el) => { calMode = el.dataset.v; try { localStorage.setItem(CAL_KEY, calMode); } catch {} calRender(); el.parentElement.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b === el); b.setAttribute("aria-checked", b === el); }); },
-  "set-look": (el) => { lookMode = el.dataset.v; try { localStorage.setItem("overlook.look", lookMode); } catch {} applyLook(); settingsPage(); },
+  "set-look": (el) => { setLook(el.dataset.v); if (route().pg === "settings") settingsPage(); },
   "set-dock": (el) => { dockMode = el.dataset.v; try { localStorage.setItem(DOCK_KEY, dockMode); } catch {} topBar(); el.parentElement.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b === el); b.setAttribute("aria-checked", b === el); }); },
 };
 
@@ -409,8 +420,29 @@ const noteToCanvas = (path) => toCanvas(() => { if (addPane({ kind: "note", id: 
 
 let idx = 0, SG = [];
 // Themes (the colours live in app.css); the choice is per browser and applied before the first paint (index.html).
-const THEMES = [["overlook", "Overlook"], ["tokyo-night", "Tokyo Night"], ["dracula", "Dracula"], ["catppuccin-mocha", "Catppuccin Mocha"],
-  ["rose-pine", "Rosé Pine"], ["gruvbox", "Gruvbox"], ["nord", "Nord"]];
+const THEMES = [
+  ["overlook", "Overlook"], ["graphite", "Graphite"], ["sequoia", "Sequoia"], ["sonoma", "Sonoma"],
+  ["tokyo-night", "Tokyo Night"], ["dracula", "Dracula"], ["catppuccin-mocha", "Catppuccin Mocha"],
+  ["rose-pine", "Rosé Pine"], ["gruvbox", "Gruvbox"], ["nord", "Nord"],
+];
+const LOOKS = [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]];
+const curTheme = () => document.documentElement.dataset.theme || "overlook";
+const themeLabel = (k = curTheme()) => (THEMES.find(([id]) => id === k) || THEMES[0])[1];
+function setTheme(v, silent = false) {
+  const id = THEMES.some(([k]) => k === v) ? v : "overlook";
+  document.documentElement.dataset.theme = id;
+  try { localStorage.setItem("overlook.theme", id); } catch {}
+  syncSketchTheme();
+  if (route().pg === "agents") paintHud($("#orch-hud"), orchMode === "free" && !orchMax);
+  if (!silent) toast(`Theme: ${themeLabel(id)}`);
+}
+function setLook(v, silent = false) {
+  lookMode = LOOKS.some(([k]) => k === v) ? v : "auto";
+  try { localStorage.setItem("overlook.look", lookMode); } catch {}
+  applyLook();
+  if (route().pg === "agents") paintHud($("#orch-hud"), orchMode === "free" && !orchMax);
+  if (!silent) toast(`Appearance: ${(LOOKS.find(([k]) => k === lookMode) || LOOKS[0])[1]}`);
+}
 // Card art: the user's images, or animated ascii scenes (ascii.rest) — "auto" uses images when there are any.
 const ART_KEY = "overlook.cardArt";
 let cardArt = (() => { try { return localStorage.getItem(ART_KEY) || "auto"; } catch { return "auto"; } })();
@@ -2427,13 +2459,14 @@ function syncSketchView(now) {
 // The SVG is redrawn when the scene changes; `sketchSvgSig` keeps a late export from replacing a newer one.
 let sketchSvgSig = "";
 async function paintSketchSvg(els = sketchEls) {
-  const live = els.filter((x) => !x.isDeleted), sig = live.map((x) => `${x.id}:${x.version}`).join();
+  const light = isLightTheme();
+  const live = els.filter((x) => !x.isDeleted), sig = `${light ? "l" : "d"}|${live.map((x) => `${x.id}:${x.version}`).join()}`;
   if (sig === sketchSvgSig) return;
   sketchSvgSig = sig;
   const lib = live.length ? await loadExcalidraw().catch(() => null) : null;
   // a server started before this change serves a bundle without exportToSvg: Excalidraw stays up (until it restarts)
   if (lib && !lib.exportToSvg) return $("#orch-sketch")?.classList.add("live");
-  const svg = lib && await lib.exportToSvg({ elements: live, appState: { exportBackground: false, exportWithDarkMode: true }, files: null, exportPadding: 0, skipInliningFonts: true }).catch(() => null);
+  const svg = lib && await lib.exportToSvg({ elements: live, appState: { exportBackground: false, exportWithDarkMode: !light }, files: null, exportPadding: 0, skipInliningFonts: true }).catch(() => null);
   const box = $("#orch-sketch-svg");
   if (!box || sig !== sketchSvgSig) return;
   if (svg) { const [x, y] = lib.getCommonBounds(live); svg.style.left = `${x}px`; svg.style.top = `${y}px`; }
@@ -2457,9 +2490,10 @@ async function mountSketch() {
   if (!el.isConnected) return; // another canvas came in meanwhile
   let t = 0, last = sketchEls.map((x) => `${x.id}:${x.version}`).join();
   const cid = canvasId; // this drawing is that canvas's: a late save must not land on the next one
+  const skTheme = isLightTheme() ? "light" : "dark";
   el.unmount = lib.mount(el, {
-    theme: "dark",
-    initialData: { elements: sketchEls, appState: { theme: "dark", viewBackgroundColor: "transparent", currentItemStrokeColor: sketchColor, ...sketchView() } },
+    theme: skTheme,
+    initialData: { elements: sketchEls, appState: { theme: skTheme, viewBackgroundColor: "transparent", currentItemStrokeColor: sketchColor, ...sketchView() } },
     excalidrawAPI: (a) => { if (cid === canvasId) sketchApi = a; },
     onChange: (els, st) => {
       const selId = Object.keys(st.selectedElementIds || {})[0], selColor = selId && els.find((x) => x.id === selId)?.strokeColor;
@@ -4671,8 +4705,7 @@ function agentsBody() {
   if (!el.querySelector(".orch-canvas")) {
     el.innerHTML = `<div class="orch-canvas" id="orch-canvas">
         <div class="orch-plane" id="orch-plane"></div>
-        <nav class="cv-island cv-tl" aria-label="Canvas menu">
-          <button type="button" class="cv-tl-btn" data-act="cv-menu" title="Menu: search, capture, layout" aria-label="Menu">${icon("menu", 18)}</button>
+        <nav class="cv-island cv-tl" aria-label="Canvases">
           <button type="button" class="cv-tl-btn cv-name" id="cv-name" data-act="cv-canvases" title="Canvases: switch (Ctrl+Alt+↑/↓), new, rename"><span>${esc(canvases.find((c) => c.id === canvasId)?.name)}</span></button>
         </nav>
         <div class="cv-island orch-hud" id="orch-hud" role="toolbar" aria-label="Canvas tools"></div>
@@ -4691,7 +4724,6 @@ function agentsBody() {
     bindSketchClicks($("#orch-canvas"));
     magnify($(".cv-tl"), 0, true); magnify($("#orch-hud"), 10); magnify($("#orch-hud-br"), -10);
     bindMap($("#orch-map"));
-    hoverMenu($('.cv-tl [data-act="cv-menu"]'), mainMenu);
     bindUsage();
   }
   orchPaint();
@@ -4941,7 +4973,7 @@ function paintHud(hud, isFree) {
   // the selection shows from two cards up (one card is simply the card you clicked)
   const view = `<span class="hud-sel" id="orch-sel-cnt" ${orchSelected.size > 1 ? "" : "hidden"}>${orchSelected.size} selected</span>
     <button type="button" class="hud-btn danger" data-act="orch-del-sel" id="orch-del-sel" title="Close the selected cards (Delete)" aria-label="Close the selected cards" ${orchSelected.size > 1 ? "" : "hidden"}>${icon("trash", 16)}</button>
-    ${b("orch-bg-menu", "canvasBg", `Background: ${bgEntry(orchBg)[1]} (B)`)}${b("orch-map", "map", orchMapOpen ? "Hide the map (M)" : "Show the map (M)", "", orchMapOpen)}${b("orch-fit", "max", "Fit everything in view (Ctrl+Alt+F)")}${sep}
+    ${b("orch-bg-menu", "canvasBg", `Background: ${bgEntry(orchBg)[1]} (B)`)}${b("orch-theme-menu", "palette", `Theme: ${themeLabel()}`)}${b("orch-map", "map", orchMapOpen ? "Hide the map (M)" : "Show the map (M)", "", orchMapOpen)}${b("orch-fit", "max", "Fit everything in view (Ctrl+Alt+F)")}${sep}
     <button type="button" class="hud-btn" data-act="orch-zoom" data-d="-0.15" title="Zoom out" aria-label="Zoom out"><span>−</span></button>
     <button type="button" class="hud-btn hud-zoom" data-act="orch-zoom" data-d="0" title="Back to 100%"><span id="orch-zoom-lbl">${Math.round(orchZoom * 100)}%</span></button>
     <button type="button" class="hud-btn" data-act="orch-zoom" data-d="0.15" title="Zoom in" aria-label="Zoom in"><span>+</span></button>${sep}${full}`;
@@ -5039,7 +5071,7 @@ function ctxBuild(items) {
     if (it === "-") { if (box.lastChild && !box.lastChild.classList.contains("ctx-sep")) box.insertAdjacentHTML("beforeend", '<div class="ctx-sep" role="separator"></div>'); continue; }
     const b = document.createElement("button");
     b.type = "button"; b.className = `ctx-item${it.danger ? " danger" : ""}`; b.disabled = !!it.off; b.setAttribute("role", "menuitem");
-    b.innerHTML = `<span class="ctx-ic">${it.dot || it.tint ? `<i class="ctx-dot${it.tint ? " tint" : ""}" style="background:${esc(it.dot || it.tint)}"></i>` : it.sw ? `<span class="bg-sw" data-sw="${esc(it.sw)}"></span>` : it.ic ? icon(it.ic, 15) : ""}</span><span class="ctx-lbl">${esc(it.label)}</span>${it.on ? `<span class="ctx-on">${icon("check", 14)}</span>` : ""}${it.kbd ? `<kbd>${esc(it.kbd)}</kbd>` : ""}${it.sub ? `<span class="ctx-more">${icon("r", 13)}</span>` : ""}`;
+    b.innerHTML = `<span class="ctx-ic">${it.dot || it.tint ? `<i class="ctx-dot${it.tint ? " tint" : ""}" style="background:${esc(it.dot || it.tint)}"></i>` : it.theme ? `<span class="ctx-theme" data-theme="${esc(it.theme)}"></span>` : it.sw ? `<span class="bg-sw" data-sw="${esc(it.sw)}"></span>` : it.ic ? icon(it.ic, 15) : ""}</span><span class="ctx-lbl">${esc(it.label)}</span>${it.on ? `<span class="ctx-on">${icon("check", 14)}</span>` : ""}${it.kbd ? `<kbd>${esc(it.kbd)}</kbd>` : ""}${it.sub ? `<span class="ctx-more">${icon("r", 13)}</span>` : ""}`;
     if (!it.sub) {
       b.onclick = (e) => { e.stopPropagation(); ctxClose(); it.run?.(e); };
       box.appendChild(b);
@@ -5126,6 +5158,17 @@ const agentItems = () => [...(S.runners || []).filter((r) => r.ready && r.tui).m
 // when the canvas is opened from another device.
 const serviceItems = (at) => (S.services || []).filter((s) => !s.internal).map((s) => ({ label: s.name, ic: s.icon || "services", run: () => addBrowser(at, s.url, s.name) }));
 const bgItems = () => CANVAS_BGS.map(([k, l]) => ({ label: l, sw: k, on: orchBg === k, run: () => setCanvasBg(k) }));
+const lookItems = () => LOOKS.map(([k, l]) => ({ label: l, on: lookMode === k, run: () => setLook(k) }));
+const themeItems = () => {
+  const cur = curTheme();
+  const row = ([k, l]) => ({ label: l, theme: k, on: cur === k, run: () => setTheme(k) });
+  return [...THEMES.filter(([k]) => LIGHT_THEMES.has(k)).map(row), "-", ...THEMES.filter(([k]) => !LIGHT_THEMES.has(k)).map(row)];
+};
+const canvasThemeMenuItems = () => [
+  { label: "Appearance", ic: "palette", sub: lookItems() },
+  "-",
+  ...themeItems(),
+];
 const paneLabel = (p) => p.name || (p.kind === "terminal" ? termName(p)
   : p.kind === "sticky" ? (p.text || "").trim().split("\n")[0].slice(0, 40) || "Note"
   : p.kind === "browser" ? p.title || (p.url && p.url !== "about:blank" ? p.url.replace(/^https?:\/\/(www\.)?/, "").split(/[/?#]/)[0] : "") || "Browser"
@@ -5346,6 +5389,8 @@ function canvasMenu(cx, cy) {
     free && { label: "Fit everything", ic: "max", kbd: "Ctrl+Alt+F", off: !any, run: () => { fitCanvasView(); saveCanvas(); } },
     free && { label: "Zoom to 100%", ic: "search", run: () => ACTIONS["orch-zoom"]({ dataset: { d: "0" } }) },
     free && { label: "Background", ic: "canvasBg", sub: bgItems() },
+    { label: "Theme", ic: "palette", sub: themeItems() },
+    { label: "Appearance", ic: "palette", sub: lookItems() },
     { label: orchMode === "free" ? "Switch to split" : "Switch to canvas", ic: orchMode === "free" ? "split" : "grid", run: () => ACTIONS["orch-mode"]({ dataset: { m: orchMode === "free" ? "tile" : "free" } }) },
     { label: document.body.classList.contains("canvas-full") ? "Leave full screen" : "Full screen", ic: "expand", kbd: "Ctrl+Alt+Z", run: () => canvasFull() },
     "-",
@@ -5498,30 +5543,6 @@ function canvasesMenu(btn) {
     { label: "New canvas", ic: "plus", run: newCanvas },
     { label: "Rename…", ic: "edit", run: renameCanvas },
     canvases.length > 1 && { label: empty ? "Delete this canvas" : "Delete (empty it first)", ic: "trash", danger: true, off: !empty, run: deleteCanvas },
-  ]);
-}
-// The ☰ button: everything the page header and the dock held, now that the canvas takes the whole screen.
-function mainMenu(btn) {
-  const go = (h) => () => { location.hash = h; };
-  ctxAt(btn, [
-    { label: "New task…", ic: "spark", run: () => deckShow(true) },
-    { label: "Search", ic: "search", kbd: "Ctrl+K", run: () => cmdkOpen() },
-    { label: "Capture", ic: "inbox", kbd: "C", run: () => ACTIONS.capture() },
-    "-",
-    { label: "Home", ic: "home", run: go("#/") },
-    { label: "Notes", ic: "notes", run: go("#/notes") },
-    { label: "Review", ic: "review", run: go("#/review") },
-    { label: "Graph", ic: "graph", run: go("#/graph") },
-    { label: "Services", ic: "services", run: go("#/services") },
-    ...(S.services || []).filter((s) => s.dock).map((s) => ({ label: s.name, ic: s.icon || "services", run: go(`#/s/${s.id}`) })),
-    { label: "Settings", ic: "settings", run: go("#/settings") },
-    "-",
-    { label: "Layout", ic: orchMode === "free" ? "grid" : "split", sub: [
-      { label: "Canvas", ic: "grid", on: orchMode === "free", run: () => ACTIONS["orch-mode"]({ dataset: { m: "free" } }) },
-      { label: "Split", ic: "split", on: orchMode === "tile", run: () => ACTIONS["orch-mode"]({ dataset: { m: "tile" } }) },
-    ] },
-    { label: document.body.classList.contains("canvas-full") ? "Leave full screen" : "Full screen", ic: "expand", kbd: "Ctrl+Alt+Z", run: () => canvasFull() },
-    { label: "Keyboard shortcuts", run: () => toast(PANE_KEYS) },
   ]);
 }
 async function orchPaint(force) {
@@ -6176,7 +6197,7 @@ async function settingsPage() {
   main.innerHTML = `<div class="ph"><h1>Settings</h1><p>One place for layout, vault, card images, agents and services.</p></div>
     <h3>Appearance</h3>
     <div class="img-sources">
-      <div class="img-set glass"><b>Light or dark</b><small>Auto follows your system. The other themes below are always dark.</small>
+      <div class="img-set glass"><b>Light or dark</b><small>Auto follows your system. Overlook, Graphite, Sequoia and Sonoma adapt to both; classic themes stay dark.</small>
         <div class="seg" role="radiogroup">${[["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) =>
           `<button type="button" role="radio" aria-checked="${lookMode === k}" class="${lookMode === k ? "on" : ""}" data-act="set-look" data-v="${k}">${l}</button>`).join("")}</div></div>
       <div class="img-set glass"><b>Interface</b><small>Classic glass &amp; carousel, or Minimal matte workbench.</small>
@@ -6528,7 +6549,6 @@ const ACTIONS = {
     document.querySelectorAll('[data-act="orch-deck-toggle"]').forEach((b) => b.classList.toggle("on", orchDeckOpen));
     if (!orchDeckOpen && el) el.blur();
   },
-  "cv-menu": (el) => mainMenu(el),
   "cv-canvases": (el) => canvasesMenu(el),
   "orch-deck-show": () => deckShow(),
   "orch-vault-note": () => openVaultNotes(),
@@ -6643,6 +6663,7 @@ const ACTIONS = {
   },
   "draw-card": (el) => (drawing?.kind === el.dataset.kind ? endDraw() : drawCard(el.dataset.kind)),
   "orch-bg-menu": (el) => ctxAt(el, bgItems()),
+  "orch-theme-menu": (el) => ctxAt(el, canvasThemeMenuItems()),
   "orch-svc-menu": (el) => ctxAt(el, serviceItems()),
   "orch-bg": (el) => setCanvasBg(el.dataset.bg || el.dataset.v),
   "set-canvas-bg": (el) => { setCanvasBg(el.dataset.v); if (route().pg === "settings") settingsPage(); },
@@ -6746,7 +6767,7 @@ const ACTIONS = {
   },
   effort: (el) => el.parentElement.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b === el); b.setAttribute("aria-checked", b === el); }),
   "avatar-remove": async (el) => { await api("/api/avatar", { agent: el.dataset.id, remove: true }).catch((e) => toast(e.message)); S = await api("/api/system"); settingsPage(); },
-  "set-theme": (el) => { document.documentElement.dataset.theme = el.dataset.v; try { localStorage.setItem("overlook.theme", el.dataset.v); } catch {} settingsPage(); },
+  "set-theme": (el) => { setTheme(el.dataset.v, true); if (route().pg === "settings") settingsPage(); },
   "set-art": (el) => { cardArt = el.dataset.v; try { localStorage.setItem(ART_KEY, cardArt); } catch {} settingsPage(); toast(`Card art: ${el.textContent}`); },
   "set-ui": (el) => { setUi(el.dataset.v); toast(`Interface: ${el.textContent}`); },
   "ui-toggle": () => { setUi(uiMode === "minimal" ? "classic" : "minimal"); toast(`Interface: ${uiMode === "minimal" ? "Minimal" : "Classic"}`); },
