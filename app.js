@@ -1260,7 +1260,8 @@ let orchRole = "", orchCwd = "", orchMode = "free", orchDir = "cols", orchRatio 
   orchPanX = 24, orchPanY = CANVAS_TOP, orchZoom = 1, orchPanes = [], orchSelected = new Set(), orchActive = "", orchMax = "", orchTool = "select",
   orchDeckOpen = false, orchMapOpen = true, orchExtra = new Set(), orchTimer = null, orchSigs = new Map(), orchSeq = 1;
 let drawing = null; // a card being drawn: { kind, layer, sheet } (drawCard)
-let cwdOpen = false, cwdBrowse = "~/dev", cwdQuery = "", cwdData = null, cwdPaneKey = "", cwdItems = [], cwdIdx = 0, cwdStart = "";
+let cwdOpen = false, cwdBrowse = "~/dev", cwdQuery = "", cwdData = null, cwdPaneKey = "", cwdItems = [], cwdIdx = 0, cwdStart = "", cwdNotice = "", cwdLoading = false, cwdLoadSeq = 0, cwdHideTimer = 0;
+const cwdStale = new Set();
 // Folders picked in the folder popover, latest first: they head its Recent list.
 const RECENT_CWDS = "overlook.recent-cwds";
 const recentCwds = () => { try { return JSON.parse(localStorage.getItem(RECENT_CWDS) || "[]"); } catch { return []; } };
@@ -1936,11 +1937,110 @@ async function deleteSelectedPanes() {
 }
 
 
+// Lazily mount #cwd-pop on document.body so re-rendering the agents shell (including desktop mode) never destroys it.
+function ensureCwdPop() {
+  let pop = $("#cwd-pop");
+  if (!pop) {
+    pop = document.createElement("div");
+    pop.className = "cwd-pop";
+    pop.id = "cwd-pop";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Choose a folder");
+    pop.hidden = true;
+    document.body.appendChild(pop);
+  } else if (pop.parentElement !== document.body) {
+    document.body.appendChild(pop);
+  }
+  return pop;
+}
+function closeCwdPop(restoreFocus = true) {
+  const wasOpen = cwdOpen;
+  cwdOpen = false;
+  cwdPaneKey = "";
+  cwdNotice = "";
+  cwdLoading = false;
+  document.querySelectorAll('[data-act="cwd-open"][aria-expanded]').forEach((b) => b.removeAttribute("aria-expanded"));
+  const pop = $("#cwd-pop");
+  if (pop && !pop.hidden) {
+    pop.classList.add("out");
+    clearTimeout(cwdHideTimer);
+    cwdHideTimer = setTimeout(() => {
+      if (!cwdOpen) { pop.hidden = true; pop.classList.remove("out"); }
+    }, 150);
+  }
+  if (wasOpen && restoreFocus) sheetCwd();
+}
+// Candidate ancestor paths to try if a saved/stale folder no longer exists on disk.
+function cwdFallbacks(raw) {
+  const out = [];
+  const add = (p) => { if (p != null && !out.includes(p)) out.push(p); };
+  let cur = String(raw || "").trim();
+  if (cur.length > 1 && cur !== "~/") cur = cur.replace(/\/+$/, "");
+  if (cur === "~/") cur = "~";
+  while (cur) {
+    add(cur);
+    const i = cur.lastIndexOf("/");
+    if (i < 0) break;
+    cur = i === 0 ? (cur === "/" ? "" : "/") : cur.slice(0, i);
+  }
+  add("~/dev");
+  add("~");
+  add("");
+  return out;
+}
+// Split a short path (~/dev/app or /mnt/data) into clickable breadcrumb segments.
+function cwdCrumbs(shortPath) {
+  const s = String(shortPath || "").trim();
+  if (!s) return [];
+  if (s === "~") return [{ label: "~", path: "~", home: true }];
+  if (s === "/") return [{ label: "/", path: "/" }];
+  if (s.startsWith("~/")) {
+    const parts = s.slice(2).split("/").filter(Boolean);
+    const list = [{ label: "~", path: "~", home: true }];
+    let acc = "~";
+    for (const seg of parts) { acc += `/${seg}`; list.push({ label: seg, path: acc }); }
+    return list;
+  }
+  const parts = s.split("/").filter(Boolean);
+  const list = s.startsWith("/") ? [{ label: "/", path: "/" }] : [];
+  let acc = s.startsWith("/") ? "" : "";
+  for (const seg of parts) { acc = s.startsWith("/") ? `${acc}/${seg}` : (acc ? `${acc}/${seg}` : seg); list.push({ label: seg, path: acc }); }
+  return list;
+}
 // `start`: the popover is opening here (an empty field, Recent shown while you stay in this folder).
 async function loadCwdBrowser(path = cwdBrowse, start = false) {
-  const d = await api(`/api/dirs?path=${encodeURIComponent(path || "~/dev")}`).catch(() => null);
-  if (d || !cwdData) { cwdBrowse = path || "~/dev"; cwdData = d; } // a path that isn't there keeps you where you are
-  if (start) { cwdPath.key = null; cwdStart = cwdData?.short ?? ""; cwdQuery = ""; cwdIdx = 0; const inp = $("#cwd-q"); if (inp) inp.value = ""; }
+  const seq = ++cwdLoadSeq;
+  const req = path || "~/dev";
+  cwdLoading = true;
+  if (start) {
+    cwdPath.key = null; cwdQuery = ""; cwdIdx = 0; cwdNotice = "";
+    const inp = $("#cwd-q"); if (inp) inp.value = "";
+  }
+  if (cwdOpen) paintCwdPop();
+  let d = await api(`/api/dirs?path=${encodeURIComponent(req)}`).catch(() => null);
+  let fellBack = false;
+  if (!d) {
+    cwdStale.add(shortCwd(req));
+    if (start || !cwdData) {
+      for (const cand of cwdFallbacks(req)) {
+        if (cand === req) continue;
+        const next = await api(cand ? `/api/dirs?path=${encodeURIComponent(cand)}` : "/api/dirs").catch(() => null);
+        if (next) { d = next; fellBack = true; break; }
+      }
+    }
+  }
+  if (seq !== cwdLoadSeq) return;
+  cwdLoading = false;
+  if (d) {
+    cwdBrowse = d.short || d.path || "~/dev";
+    cwdData = d;
+    cwdNotice = fellBack ? `${shortCwd(req)} not found — showing ${d.short}` : "";
+  } else if (cwdData) {
+    cwdNotice = `${shortCwd(req)} was not found`;
+  } else {
+    cwdNotice = "Could not load folders";
+  }
+  if (start) cwdStart = cwdData?.short ?? "";
   paintCwdPop();
 }
 // A typed path completes like a shell: "~/dev/pla" lists ~/dev (fetched live) filtered by "pla".
@@ -1961,97 +2061,235 @@ function cwdPathLoad() {
   }, 120);
 }
 let lastCwdBtn = null;
-// The popover opens under the button that asked for it (or above it, near the bottom of the screen).
+// The popover opens under the button that asked for it (or above it when near the bottom), clamped to viewport space.
 function placeCwdPop(btn = lastCwdBtn) {
-  const pop = $("#cwd-pop");
+  const pop = ensureCwdPop();
   if (!pop || pop.hidden) return;
-  if (pop.parentElement !== document.body) document.body.appendChild(pop);
-  const target = btn || $("#run-cwd-btn");
+  const target = btn && btn.isConnected ? btn : $("#run-cwd-btn");
   if (!target) return;
   const br = target.getBoundingClientRect?.() ?? { left: target.x, right: target.x, top: target.y, bottom: target.y, width: 0 };
   const w = Math.min(440, window.innerWidth - 24);
   pop.style.width = `${w}px`;
-  const h = pop.offsetHeight || 340;
+  const spaceBelow = window.innerHeight - br.bottom - 18;
+  const spaceAbove = br.top - 18;
+  const placeBelow = spaceBelow >= 280 || spaceBelow >= spaceAbove;
+  const avail = Math.max(200, Math.min(460, Math.floor(placeBelow ? spaceBelow : spaceAbove)));
+  pop.style.maxHeight = `${avail}px`;
+  pop.dataset.side = placeBelow ? "bottom" : "top";
+  const h = Math.min(pop.offsetHeight || 340, avail);
   let left = br.left + (br.width / 2) - (w / 2);
   left = Math.max(12, Math.min(left, window.innerWidth - w - 12));
-  let top = br.bottom + 6;
-  if (top + h > window.innerHeight - 12) {
-    top = Math.max(12, br.top - h - 6);
-  }
+  const top = placeBelow ? Math.min(br.bottom + 6, window.innerHeight - h - 12) : Math.max(12, br.top - h - 6);
   pop.style.position = "fixed";
   pop.style.left = `${Math.round(left)}px`;
   pop.style.top = `${Math.round(top)}px`;
   pop.style.right = "auto";
   pop.style.bottom = "auto";
-  pop.style.zIndex = "999";
+  pop.style.zIndex = "1005";
 }
-// One field, one list: recent folders (where you start), the folders here, the vault. ↑/↓ walk it, Enter picks,
-// Tab goes into a folder, Backspace on an empty field goes up, a path (~/…, /…) + Enter goes there.
+function syncCwdActive() {
+  const list = $("#cwd-list");
+  if (!list) return;
+  const rows = list.querySelectorAll(".cwd-row");
+  rows.forEach((row, i) => {
+    const on = i === cwdIdx;
+    row.classList.toggle("on", on);
+    row.setAttribute("aria-selected", String(on));
+  });
+  list.querySelector(".cwd-row.on")?.scrollIntoView({ block: "nearest" });
+}
+const cwdVaultRoot = () => cwdData?.roots?.find((r) => r.label === "Vault") || null;
+const cwdIsVault = () => { const vr = cwdVaultRoot(); return !!(vr && cwdData?.path === vr.path); };
+const cwdCurrentPick = () => (cwdIsVault() ? "" : (cwdData?.short || ""));
+// Spotlight/Finder-inspired folder picker: search/path input, interactive breadcrumbs + "Use", quick places, grouped list.
 function paintCwdPop() {
-  const pop = $("#cwd-pop");
-  if (!pop) return;
-  pop.hidden = !cwdOpen;
-  if (!cwdOpen) sheetCwd();
-  if (!cwdOpen || !cwdData) return;
-  requestAnimationFrame(() => placeCwdPop(lastCwdBtn));
-  // "planeit" finds plane-it-frontend: case, accents and separators don't count.
-  const norm = (x) => fold(x).replace(/[^\p{L}\p{N}]/gu, ""), q = norm(cwdQuery.trim()), hit = (...t) => !q || t.some((x) => norm(x).includes(q));
-  const base = (c) => c.split("/").filter(Boolean).pop() || c, dir = (c) => c.replace(/\/[^/]+\/?$/, "");
-  const atStart = cwdData.short === cwdStart;
-  const recent = atStart ? [...new Set([...recentCwds(), ...[...(S.agents || []), ...(S.background || []), ...(S.tasks || [])].map((x) => shortCwd(x.cwd))])].filter((c) => c && c !== "~" && c !== cwdData.short && hit(c)).slice(0, 5) : [];
-  const pv = isCwdPath(cwdQuery.trim()) && cwdSplit(cwdQuery.trim()), pd = pv && cwdPath.key === pv[0] ? cwdPath.data : undefined;
-  if (pv) {
-    const [, pre, part] = pv, pq = norm(part), rank = (n) => (n === part) * 2 + n.startsWith(part); // exact, then prefix, then the rest
-    cwdItems = !pd ? [] : [
-      ...(!part ? [{ ic: "check", name: "This folder", sub: pd.short, path: pd.short }] : []),
-      ...pd.dirs.filter((d) => !pq || norm(d.name).includes(pq)).sort((a, b) => rank(b.name) - rank(a.name))
-        .map((d) => ({ ic: "folder", name: d.name, path: d.short, nav: d.path, fill: `${pre}${d.name}/` })),
-    ];
-  } else cwdItems = [
-    ...(!atStart && !q ? [{ ic: "check", name: "This folder", sub: cwdData.short, path: cwdData.short }] : []),
-    ...recent.map((c) => ({ ic: "clock", name: base(c), sub: dir(c), path: c, nav: c })),
-    ...(cwdData.dirs || []).filter((d) => !recent.includes(d.short) && hit(d.name)).map((d) => ({ ic: "folder", name: d.name, path: d.short, nav: d.path })),
-    ...(q ? (cwdData.deep || []).filter((d) => !recent.includes(d.short) && hit(d.name)).slice(0, 30).map((d) => ({ ic: "folder", name: d.name, sub: dir(d.short), path: d.short, nav: d.path })) : []),
-    ...(hit("vault", D.vault || "") ? [{ ic: "book", name: "Vault", sub: D.vault, path: "" }] : []),
-  ];
-  cwdIdx = Math.min(cwdIdx, Math.max(0, cwdItems.length - 1));
+  const pop = ensureCwdPop();
+  if (!cwdOpen) {
+    if (!pop.hidden) { pop.hidden = true; pop.classList.remove("out"); }
+    sheetCwd();
+    return;
+  }
+  clearTimeout(cwdHideTimer);
+  pop.classList.remove("out");
+  pop.hidden = false;
   if (!pop.querySelector("#cwd-q")) {
-    pop.innerHTML = `<input id="cwd-q" class="cwd-q" type="text" autocomplete="off" spellcheck="false" aria-label="Filter folders or type a path">
+    pop.innerHTML = `<div class="cwd-head">
+        <span class="cwd-search-ic">${icon("search", 14)}</span>
+        <input id="cwd-q" class="cwd-q" type="text" autocomplete="off" spellcheck="false" placeholder="Filter folders or type ~/path…" aria-label="Filter folders or type a path">
+        <button type="button" class="cwd-clear" id="cwd-clear" data-act="cwd-clear" title="Clear filter" aria-label="Clear filter" hidden>${icon("x", 12)}</button>
+      </div>
+      <div class="cwd-bar" id="cwd-bar"></div>
+      <div class="cwd-places" id="cwd-places"></div>
+      <div class="cwd-notice" id="cwd-notice" hidden></div>
       <div class="cwd-list" id="cwd-list" role="listbox"></div>
       <div class="cwd-foot" id="cwd-foot"></div>`;
+    pop.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); closeCwdPop(); }
+    };
     const inp = pop.querySelector("#cwd-q");
-    inp.oninput = () => { cwdQuery = inp.value; cwdIdx = 0; cwdPathLoad(); paintCwdPop(); };
+    inp.oninput = () => { cwdQuery = inp.value; cwdIdx = 0; cwdNotice = ""; cwdPathLoad(); paintCwdPop(); };
     inp.onkeydown = (e) => {
       const it = cwdItems[cwdIdx], v = inp.value.trim();
-      if (e.key === "Escape") { e.preventDefault(); cwdOpen = false; paintCwdPop(); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeCwdPop(); }
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        cwdIdx = (cwdIdx + (e.key === "ArrowDown" ? 1 : -1) + cwdItems.length) % (cwdItems.length || 1);
-        paintCwdPop(); $("#cwd-list .on")?.scrollIntoView({ block: "nearest" });
+        e.preventDefault(); e.stopPropagation();
+        if (!cwdItems.length) return;
+        cwdIdx = (cwdIdx + (e.key === "ArrowDown" ? 1 : -1) + cwdItems.length) % cwdItems.length;
+        syncCwdActive();
       } else if (e.key === "Enter") {
-        e.preventDefault();
+        e.preventDefault(); e.stopPropagation();
         if (it) pickCwd(it.path);
-        else if (isCwdPath(v)) cwdGo(v); // the list hasn't loaded yet
-      } else if (e.key === "Tab" && it?.fill) { e.preventDefault(); inp.value = it.fill; inp.oninput(); }
-      else if (e.key === "Tab" && it?.nav && !isCwdPath(v)) { e.preventDefault(); cwdGo(it.nav); }
-      else if (e.key === "Tab") e.preventDefault();
-      else if (e.key === "Backspace" && !inp.value && cwdData.parent) { e.preventDefault(); cwdGo(cwdData.parent); }
+        else if (isCwdPath(v)) cwdGo(v);
+        else if (!v && cwdData) pickCwd(cwdCurrentPick());
+      } else if (e.key === "Tab" && it?.fill) { e.preventDefault(); e.stopPropagation(); inp.value = it.fill; inp.oninput(); }
+      else if (e.key === "Tab" && it?.nav && !isCwdPath(v)) { e.preventDefault(); e.stopPropagation(); cwdGo(it.nav); }
+      else if (e.key === "Tab") { e.preventDefault(); e.stopPropagation(); }
+      else if (e.key === "ArrowRight" && inp.selectionStart === inp.value.length && inp.selectionEnd === inp.value.length) {
+        if (it?.fill) { e.preventDefault(); e.stopPropagation(); inp.value = it.fill; inp.oninput(); }
+        else if (it?.nav && !isCwdPath(v)) { e.preventDefault(); e.stopPropagation(); cwdGo(it.nav); }
+      } else if ((e.key === "Backspace" || e.key === "ArrowLeft") && !inp.value && cwdData?.parent) {
+        e.preventDefault(); e.stopPropagation(); cwdGo(cwdData.parent);
+      }
     };
   }
-  pop.querySelector("#cwd-q").placeholder = "Choose a folder…";
-  $("#cwd-list").innerHTML = cwdItems.map((it, i) => `<div class="cwd-row ${i === cwdIdx ? "on" : ""}" role="option" aria-selected="${i === cwdIdx}">
-      <button type="button" class="cwd-open" data-act="cwd-pick" data-path="${esc(it.path)}" title="${esc(it.path || D.vault)}">${icon(it.ic, 15)}<b>${esc(it.name)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ""}</button>
-      ${it.nav ? `<button type="button" class="cwd-in" data-act="cwd-nav" data-path="${esc(it.nav)}" title="Go inside (Tab)" aria-label="Go inside ${esc(it.name)}">${icon("r", 14)}</button>` : ""}
-    </div>`).join("") || `<p class="cwd-empty">${!pv ? `Nothing matches "${esc(cwdQuery)}". Type a path, like ~/projects.` : pd === undefined ? "…" : pd === null ? `${esc(pv[0])} doesn't exist` : `Nothing in ${esc(pd.short)} matches "${esc(pv[2])}"`}</p>`;
-  $("#cwd-foot").innerHTML = `${cwdData.parent ? `<button type="button" class="cwd-up" data-act="cwd-nav" data-path="${esc(cwdData.parent)}" title="Up (Backspace)" aria-label="Parent folder">${icon("l", 13)}</button>` : ""}<span class="cwd-where">${esc(pv ? pd?.short ?? pv[0] : cwdData.short)}</span><span class="cwd-keys">↵ open · Tab ${pv ? "complete" : "inside"} · Esc</span>`;
+  const clearBtn = $("#cwd-clear");
+  if (clearBtn) clearBtn.hidden = !cwdQuery;
+  const noticeEl = $("#cwd-notice");
+  if (noticeEl) {
+    noticeEl.hidden = !cwdNotice;
+    if (cwdNotice) noticeEl.textContent = cwdNotice;
+  }
+
+  const vaultRoot = cwdVaultRoot();
+  const isVaultCur = cwdIsVault();
+
+  // Interactive breadcrumb bar + Up + "Use" button
+  const pv = isCwdPath(cwdQuery.trim()) && cwdSplit(cwdQuery.trim());
+  const pd = pv && cwdPath.key === pv[0] ? cwdPath.data : undefined;
+  const bar = $("#cwd-bar");
+  const activeShort = pv ? (pd?.short ?? pv[0]) : (cwdData?.short ?? cwdBrowse);
+  const crumbs = cwdCrumbs(activeShort);
+  const useTarget = pv && pd && !pv[2] ? pd.short : cwdCurrentPick();
+  if (bar) {
+    bar.innerHTML = `<button type="button" class="cwd-up" data-act="cwd-nav" data-path="${esc(cwdData?.parent || "")}" ${cwdData?.parent ? "" : "disabled"} title="Parent folder (← or Backspace)" aria-label="Parent folder">${icon("l", 13)}</button>
+      <nav class="cwd-crumbs" aria-label="Current path">${crumbs.map((c, i) => i < crumbs.length - 1
+        ? `<button type="button" class="cwd-crumb" data-act="cwd-nav" data-path="${esc(c.path)}" title="Jump to ${esc(c.path)}">${c.home ? icon("home", 12) : esc(c.label)}</button><span class="cwd-crumb-sep" aria-hidden="true">›</span>`
+        : `<span class="cwd-crumb-cur" title="${esc(c.path)}">${esc(c.label)}</span>`).join("")}</nav>
+      ${cwdData ? `<button type="button" class="cwd-use" data-act="cwd-pick" data-path="${esc(useTarget)}" title="Select ${esc(activeShort)}">${icon("check", 12)}<span>Use</span></button>` : ""}`;
+    const crumbEl = bar.querySelector(".cwd-crumbs");
+    if (crumbEl) crumbEl.scrollLeft = crumbEl.scrollWidth;
+  }
+
+  // Quick places chips from server roots
+  const placesEl = $("#cwd-places");
+  if (placesEl) {
+    const placeName = (r) => (r.label === "~" ? "Home" : r.label.replace(/^~\//, ""));
+    const placeIc = (r) => (r.label === "Vault" ? "book" : r.label === "~" ? "home" : "folder");
+    const roots = !pv && cwdData?.roots?.length
+      ? cwdData.roots.filter((r) => r.label !== "/").slice(0, 5)
+      : [];
+    placesEl.hidden = !roots.length;
+    placesEl.innerHTML = roots.map((r) => {
+      const on = cwdData?.path === r.path;
+      return `<button type="button" class="cwd-place ${on ? "on" : ""}" data-act="cwd-nav" data-path="${esc(r.path)}" title="Open ${esc(r.short)}">${icon(placeIc(r), 12)}<span>${esc(placeName(r))}</span></button>`;
+    }).join("");
+  }
+
+  // Build grouped item list
+  const norm = (x) => fold(x).replace(/[^\p{L}\p{N}]/gu, "");
+  const q = norm(cwdQuery.trim());
+  const hit = (...t) => !q || t.some((x) => norm(x).includes(q));
+  const base = (c) => c.split("/").filter(Boolean).pop() || c;
+  const dir = (c) => c.replace(/\/[^/]+\/?$/, "");
+  const sections = [];
+
+  if (!cwdData) {
+    cwdItems = hit("vault", D?.vault || "") ? [{ ic: "book", name: "Vault", sub: D?.vault || "", path: "" }] : [];
+    if (cwdItems.length) sections.push({ title: "Vault", items: cwdItems });
+  } else if (pv) {
+    const [, pre, part] = pv, pq = norm(part), rank = (n) => (n === part) * 2 + n.startsWith(part);
+    const items = !pd ? [] : [
+      ...(!part ? [{ ic: "check", name: `Use ${pd.short}`, sub: "", path: pd.short }] : []),
+      ...pd.dirs.filter((d) => !pq || norm(d.name).includes(pq)).sort((a, b) => rank(b.name) - rank(a.name))
+        .map((d) => ({ ic: "folder", name: d.name, path: d.short, nav: d.path, git: d.git, fill: `${pre}${d.name}/` })),
+    ];
+    if (items.length) sections.push({ title: pd ? `In ${pd.short}` : "Path", items });
+    cwdItems = items;
+  } else {
+    const atStart = cwdData.short === cwdStart;
+    const recent = (atStart || q)
+      ? [...new Set([...recentCwds(), ...[...(S.agents || []), ...(S.background || []), ...(S.tasks || [])].map((x) => shortCwd(x.cwd))])]
+        .filter((c) => c && c !== "~" && c !== cwdData.short && !cwdStale.has(c) && hit(base(c), c))
+        .slice(0, 5)
+      : [];
+    const recentItems = recent.map((c) => ({ ic: "clock", name: base(c), sub: dir(c), path: c, nav: c }));
+    const dirItems = (cwdData.dirs || [])
+      .filter((d) => !recent.includes(d.short) && hit(d.name))
+      .map((d) => ({ ic: "folder", name: d.name, path: d.short, nav: d.path, git: d.git }));
+    const deepItems = q
+      ? (cwdData.deep || [])
+        .filter((d) => !recent.includes(d.short) && !dirItems.some((x) => x.path === d.short) && (cwdQuery.includes("/") ? hit(d.short) : hit(d.name)))
+        .slice(0, 25)
+        .map((d) => ({ ic: "folder", name: d.name, sub: dir(d.short), path: d.short, nav: d.path }))
+      : [];
+    const vaultItems = !isVaultCur && hit("vault", D?.vault || "")
+      ? [{ ic: "book", name: "Vault", sub: D?.vault || "", path: "", nav: vaultRoot?.path || "" }]
+      : [];
+
+    if (recentItems.length) sections.push({ title: "Recent", items: recentItems });
+    if (dirItems.length) sections.push({ title: `Folders in ${base(cwdData.short)}`, items: dirItems });
+    if (deepItems.length) sections.push({ title: "Subfolders", items: deepItems });
+    if (vaultItems.length) sections.push({ title: "Workspace", items: vaultItems });
+    cwdItems = sections.flatMap((s) => s.items);
+  }
+
+  cwdIdx = Math.min(cwdIdx, Math.max(0, cwdItems.length - 1));
+  let itemIdx = 0;
+  const listHtml = sections.map((sec) => {
+    const head = sections.length > 1 || sec.title === "Recent" ? `<div class="cwd-sec">${esc(sec.title)}</div>` : "";
+    const rows = sec.items.map((it) => {
+      const i = itemIdx++;
+      return `<div class="cwd-row ${i === cwdIdx ? "on" : ""}" role="option" aria-selected="${i === cwdIdx}">
+        <button type="button" class="cwd-open" data-act="cwd-pick" data-path="${esc(it.path)}" title="Select ${esc(it.path || D?.vault || "Vault")}">${icon(it.ic, 15)}<b>${esc(it.name)}</b>${it.git ? '<span class="cwd-git">git</span>' : ""}${it.sub ? `<small>${esc(it.sub)}</small>` : ""}</button>
+        ${it.nav ? `<button type="button" class="cwd-in" data-act="cwd-nav" data-path="${esc(it.nav)}" title="Open folder (→ or Tab)" aria-label="Open ${esc(it.name)}">${icon("r", 14)}</button>` : ""}
+      </div>`;
+    }).join("");
+    return head + rows;
+  }).join("");
+
+  const emptyMsg = cwdLoading && !cwdData
+    ? "Loading folders…"
+    : !pv
+      ? (cwdQuery ? `Nothing matches "${esc(cwdQuery)}". Type a path like ~/dev.` : "No subfolders here — click Use to select this folder.")
+      : pd === undefined
+        ? "Loading…"
+        : pd === null
+          ? `${esc(pv[0])} doesn't exist`
+          : `Nothing in ${esc(pd.short)} matches "${esc(pv[2])}"`;
+  $("#cwd-list").innerHTML = listHtml || `<p class="cwd-empty">${emptyMsg}</p>`;
+
+  const dirCount = pv ? (pd?.dirs?.length ?? 0) : (cwdData?.dirs?.length ?? 0);
+  const stat = cwdLoading
+    ? "Loading…"
+    : q || pv
+      ? `${cwdItems.length} ${cwdItems.length === 1 ? "match" : "matches"}`
+      : `${dirCount} ${dirCount === 1 ? "folder" : "folders"}`;
+  $("#cwd-foot").innerHTML = `<span class="cwd-stat">${esc(stat)}</span><span class="cwd-keys"><span><kbd>↵</kbd> select</span><span><kbd>${pv ? "Tab" : "→"}</kbd> ${pv ? "complete" : "open"}</span>${!pv ? "<span><kbd>←</kbd> up</span>" : ""}<span><kbd>Esc</kbd></span></span>`;
+
+  requestAnimationFrame(() => placeCwdPop(lastCwdBtn));
 }
 function cwdGo(path) {
-  cwdQuery = ""; cwdIdx = 0;
+  if (!path) return;
+  cwdQuery = ""; cwdIdx = 0; cwdNotice = "";
   const inp = $("#cwd-q"); if (inp) { inp.value = ""; inp.focus(); }
   loadCwdBrowser(path);
 }
 function pickCwd(val) {
-  if (val) try { localStorage.setItem(RECENT_CWDS, JSON.stringify([val, ...recentCwds().filter((c) => c !== val)].slice(0, 8))); } catch {}
+  if (val) {
+    cwdStale.delete(val);
+    try { localStorage.setItem(RECENT_CWDS, JSON.stringify([val, ...recentCwds().filter((c) => c !== val)].slice(0, 8))); } catch {}
+  }
   if (cwdPaneKey) {
     const p = orchPanes.find((x) => paneKey(x) === cwdPaneKey);
     if (p) { p.cwd = val; orchSigs.delete(cwdPaneKey); }
@@ -2061,8 +2299,7 @@ function pickCwd(val) {
     if (inp) inp.value = val;
     if (lbl) lbl.textContent = cwdLabel(val);
   }
-  cwdOpen = false; cwdPaneKey = "";
-  paintCwdPop();
+  closeCwdPop(true);
   orchPaint(true);
 }
 
@@ -4223,7 +4460,7 @@ async function phoneTerm(t) {
 function agents() {
   clearInterval(orchTimer); orchSigs.clear();
   if (phoneMq.matches) return phoneAgents();
-  document.querySelectorAll("#cwd-pop").forEach((n) => n.remove());
+  if (cwdOpen) closeCwdPop(false);
   const ready = (S.runners || []).filter((r) => r.ready);
   const roleRow = ORCH_ROLES.find(([k]) => k === orchRole) || ORCH_ROLES[0];
   // In the desktop app the canvas is built once and stays in the page (#canvas-host), only hidden on other pages: a
@@ -4258,7 +4495,6 @@ function agents() {
         </div>
       </div>
       ${ready.length ? "" : "<small>No agent is set up yet: see README › Agents.</small>"}
-      <div class="cwd-pop" id="cwd-pop" hidden></div>
     </form>
     <div class="orch-work" id="agents-body"></div>
   </div>`;
@@ -5211,6 +5447,7 @@ function drawCard(kind, agent) {
   layer.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); endDraw(); };
   layer.onpointerdown = (e) => {
     e.stopPropagation();
+    if (cwdOpen) { closeCwdPop(); return; } // a click outside the folder picker dismisses only the picker
     if (e.button !== 0 || drawing?.sheet) { if (e.button === 0) endDraw(); return; } // a click beside the sheet cancels
     layer.setPointerCapture(e.pointerId);
     const a = canvasPt(e.clientX, e.clientY), el = document.createElement("div");
@@ -5294,7 +5531,7 @@ function endDraw() {
   if (sheet) {
     sheet.classList.add("out");
     setTimeout(() => sheet.remove(), 150);
-    if (cwdOpen) { cwdOpen = false; paintCwdPop(); }
+    if (cwdOpen) closeCwdPop(false);
   }
   paintHud($("#orch-hud"), orchMode === "free" && !orchMax);
 }
@@ -6428,7 +6665,7 @@ const PAGES = { "": [home, "Home"], notes: [notes, "Notes"], n: [reader, "Note"]
 function route() { const [, pg = "", ...r] = location.hash.split("/"); return { pg: PAGES[pg] ? pg : "", arg: decodeURIComponent(r.join("/")) }; }
 function render() {
   if (!D) return;
-  if (cwdOpen) { cwdOpen = false; cwdPaneKey = ""; paintCwdPop(); }
+  if (cwdOpen) closeCwdPop(false);
   if (document.activeElement?.closest?.("#dockwrap, .crumb")) document.activeElement.blur(); // a floating dock folds after you pick a page; no ring left on the name
   graphStop?.(); graphStop = null; clearInterval(orchTimer); phoneClose?.();
   const { pg, arg } = route();
@@ -6520,16 +6757,29 @@ const ACTIONS = {
   },
   "cwd-open": async (el) => {
     const pane = el.dataset.pane || "";
-    if (cwdOpen && cwdPaneKey === pane) { cwdOpen = false; paintCwdPop(); return; }
+    if (cwdOpen && cwdPaneKey === pane && lastCwdBtn === el) { closeCwdPop(); return; }
+    document.querySelectorAll('[data-act="cwd-open"][aria-expanded]').forEach((b) => b.removeAttribute("aria-expanded"));
     cwdPaneKey = pane;
     lastCwdBtn = el;
+    el.setAttribute("aria-expanded", "true");
     cwdOpen = true;
+    cwdQuery = ""; cwdIdx = 0; cwdNotice = "";
     const cur = pane ? (orchPanes.find((p) => paneKey(p) === pane)?.cwd ?? orchCwd) : orchCwd;
-    await loadCwdBrowser(cur || "~/dev", true);
+    paintCwdPop();
+    const inp = $("#cwd-q"); if (inp) { inp.value = ""; inp.focus(); }
     placeCwdPop(el);
-    $("#cwd-q")?.focus();
+    await loadCwdBrowser(cur || "~/dev", true);
+    if (cwdOpen) {
+      placeCwdPop(el);
+      $("#cwd-q")?.focus();
+    }
   },
-  "cwd-close": () => { cwdOpen = false; cwdPaneKey = ""; paintCwdPop(); },
+  "cwd-close": () => closeCwdPop(),
+  "cwd-clear": () => {
+    cwdQuery = ""; cwdIdx = 0; cwdNotice = "";
+    const inp = $("#cwd-q"); if (inp) { inp.value = ""; inp.focus(); }
+    paintCwdPop();
+  },
   "cwd-nav": (el) => cwdGo(el.dataset.path ?? "~/dev"),
   "cwd-pick": (el) => pickCwd(el.dataset.path ?? ""),
   "orch-role": (el) => {
@@ -6856,7 +7106,7 @@ const ACTIONS = {
 document.addEventListener("click", (e) => {
   if (e.target.closest("a[target]")) return;
   if (cwdOpen && !e.target.closest("#cwd-pop") && !e.target.closest('[data-act="cwd-open"]')) {
-    cwdOpen = false; cwdPaneKey = ""; paintCwdPop();
+    closeCwdPop();
   }
   if (!e.target.closest("#dockwrap") || e.target.closest("#dock a")) $("#dockwrap")?.classList.remove("open");
   const el = e.target.closest("[data-act]");
@@ -6885,7 +7135,7 @@ $("#dock-pill")?.addEventListener("click", () => {
 });
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k" && !(route().pg === "agents" && e.target.closest("input, textarea, [contenteditable]"))) { e.preventDefault(); cmdkOpen(); return; }
-  if (e.key === "Escape" && cwdOpen) { cwdOpen = false; cwdPaneKey = ""; paintCwdPop(); return; }
+  if (e.key === "Escape" && cwdOpen) { e.preventDefault(); closeCwdPop(); return; }
   if (e.key === "Escape" && calDay && !document.querySelector("dialog[open]")) { calDay = ""; calRender(); return; }
   if (e.key === "Escape" && document.body.classList.contains("svc-full")) { svcFull(false); return; }
   if (e.key === "Escape" && route().pg === "agents" && !document.querySelector("dialog[open]") && !inCanvasCardFocus()) {
@@ -6911,8 +7161,8 @@ document.addEventListener("keydown", (e) => {
   }
   // ←/→ walk the dock's pages, also from an empty text field (Home and Notes focus theirs on open; there the arrows move
   // nothing), never from the canvas's fields or a terminal. The Classic Home's carousel keeps them for its cards.
-  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !document.querySelector("dialog[open]")
-    && (!e.target.closest("input, textarea, select, [contenteditable]") || (e.target.matches("textarea, input:is(:not([type]), [type=text], [type=search])") && !e.target.value && !e.target.closest(".orch-shell")))) {
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !cwdOpen && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !document.querySelector("dialog[open]")
+    && (!e.target.closest("input, textarea, select, [contenteditable]") || (e.target.matches("textarea, input:is(:not([type]), [type=text], [type=search])") && !e.target.value && !e.target.closest(".orch-shell, #cwd-pop")))) {
     e.preventDefault();
     const d = e.key === "ArrowLeft" ? -1 : 1;
     if (!route().pg && $("#car")) move(d); else dockStep(d);
