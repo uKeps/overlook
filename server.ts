@@ -15,7 +15,8 @@ import { readTodos, addTodo, editTodo, deleteTodo, parseTask } from "./todos";
 import { pushStore, validSub } from "./push";
 import { readCards, addCard, answerCard, removeCard, RETIRE, type Card } from "./cards";
 import { attach, deskTab, input, safeUrl } from "./browser";
-import { loadAgents, defaultAgent, ready, models, efforts, defaultEffort, runTask, continueTask, retryTask, getTask, stopTask, deleteTask, taskList, routineRunning, openers, openIn, loadSchedule, addScheduled, removeScheduled, startScheduler, listDirs, loadTasks, detectTerminals, detectShells, spawnTerminal, shellPath, dirOr, agentArgv, tuiArgv, tuiOk, tuiResumes, tuiLogs, loggedConversation, openPty, getPty, closePty, listPtys, sessionBusy, sessionStarted, resizePty, replayOf, setWires, ptyPeers, ptyList, ptyRead, ptySend, ptySendBatch, ptyAsk, ptyConnect, ptySpawn, takeSpawns, ptyContext, ptyNoteRead, ptyWrite, ptyNoteEdit, ptySketch, ptyDraw, ptySketchClear, ptySketchShot, resolveSketchShot, ptyBrowser, ptyDone, ptyClose, setVaultRoot, handoffs, withCanvas, waitsForYou, GHOSTTY_TERM } from "./tasks";
+import { gitDiff } from "./worktree";
+import { loadAgents, defaultAgent, ready, models, efforts, defaultEffort, runTask, continueTask, retryTask, getTask, stopTask, deleteTask, taskList, routineRunning, openers, openIn, loadSchedule, addScheduled, removeScheduled, startScheduler, listDirs, loadTasks, detectTerminals, detectShells, spawnTerminal, shellPath, dirOr, agentArgv, tuiArgv, tuiOk, tuiResumes, tuiLogs, loggedConversation, openPty, getPty, closePty, listPtys, sessionBusy, sessionStarted, resizePty, replayOf, setWires, ptyPeers, ptyList, ptyRead, ptySend, ptySendBatch, ptyAsk, ptyConnect, ptySpawn, takeSpawns, ptyContext, ptyNoteRead, ptyWrite, ptyNoteEdit, ptySketch, ptyDraw, ptySketchClear, ptySketchShot, resolveSketchShot, ptyBrowser, ptyDone, ptyClose, ptyFeedback, setVaultRoot, handoffs, withCanvas, waitsForYou, GHOSTTY_TERM, type SpawnLauncher } from "./tasks";
 
 let ROOT = resolve(process.env.VAULT_DIR || `${import.meta.dir}/example-vault`);
 const PORT = Number(process.env.PORT) || 3333;
@@ -817,6 +818,11 @@ async function panesGit(ids: string[]) {
   }));
   return out;
 }
+function paneDir(id: string) {
+  const t = getPty(id);
+  if (!t || t.code !== undefined) return "";
+  return paneAgents[id]?.cwd || procCwds([t.proc.pid]).get(t.proc.pid) || t.cwd;
+}
 function paneAgentSpec(id: string) {
   const s = paneAgents[id], a = s && loadAgents(import.meta.dir).find((x) => x.process === s.proc);
   if (!a || sessionBusy(s.session) || (s.proc === "claude" && !sessionStarted(s.session))) return null;
@@ -856,6 +862,20 @@ async function ptySpec(q: URLSearchParams) {
   const sh = shellPath(q.get("shell") ?? undefined);
   return { argv: [sh], cwd: dirOr(q.get("cwd") ?? undefined, ROOT), title: basename(sh) };
 }
+const ptyEnv = (extra?: Record<string, string>) => ({ OVERLOOK_URL: `http://127.0.0.1:${PORT}`, PATH: `${import.meta.dir}/bin:${dirname(process.execPath)}:${process.env.PATH ?? ""}`, ...(extra ?? {}) });
+// Launches a spawned agent/shell PTY right on the server without waiting for a browser tab to poll /api/canvas/spawns.
+const launchSpawned: SpawnLauncher = async ({ id, parent, kind, agent: agentId, cwd, prompt, session, name, worktree }) => {
+  const q = new URLSearchParams({ id, cwd });
+  if (kind === "agent" && agentId) {
+    q.set("agent", agentId);
+    if (session) q.set("session", session);
+    if (prompt) { q.set("fresh", "1"); q.set("prompt", prompt); }
+  }
+  const spec = await ptySpec(q);
+  if (typeof spec === "string") return spec;
+  openPty(id, spec.argv, spec.cwd, 120, 30, name || spec.title, spec.session, ptyEnv(spec.env), { spawnedBy: parent, worktree });
+  return true;
+};
 // The user's own Ghostty colors and font (`ghostty +show-config`), so embedded terminals look like their Ghostty.
 let ghosttyLook: any;
 async function ghosttyTheme() {
@@ -1077,7 +1097,13 @@ async function handle(req: Request, port: number) {
     if (p === "/api/pty/close") {
       if (typeof b.id !== "string") return new Response("missing id", { status: 400 });
       if (paneAgents[b.id]) { delete paneAgents[b.id]; savePaneAgents(); }
-      return json({ ok: closePty(b.id) });
+      const res = closePty(b.id, true) as { ok: boolean; worktree?: { removed: boolean; dirty?: boolean; note: string } };
+      return json(res);
+    }
+    if (p === "/api/pty/feedback") {
+      if (!sameOrigin(req)) return new Response("forbidden", { status: 403 });
+      const r = ptyFeedback(b.id, b.comments, b.summary, b.branch);
+      return r === true ? json({ ok: true }) : new Response(r, { status: 400 });
     }
     // Agent hand-off: the canvas sends its wires; a pane (from + its token) lists, reads and messages the panes wired to it.
     // Wires are the permission to talk, so only Overlook's own page may set them (Origin = this host), not a program in a pane.
@@ -1115,7 +1141,7 @@ async function handle(req: Request, port: number) {
     if (p === "/api/pty/note-read") { const r = await ptyNoteRead(b.from, b.token, b.to, Number(b.startLine) || 1, Number(b.maxLines) || 200); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
     if (p === "/api/pty/write") { const r = await ptyWrite(b.from, b.token, b.to, b.text, !!b.append); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
     if (p === "/api/pty/note-edit") { const r = await ptyNoteEdit(b.from, b.token, b.to, b.oldText, b.newText, !!b.replaceAll); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
-    if (p === "/api/pty/spawn") { const r = await ptySpawn(b.from, b.token, b, loadAgents(import.meta.dir).filter(tuiOk).map((a) => a.id)); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
+    if (p === "/api/pty/spawn") { const r = await ptySpawn(b.from, b.token, b, loadAgents(import.meta.dir).filter(tuiOk).map((a) => a.id), launchSpawned); return typeof r === "string" ? new Response(r, { status: 400 }) : json(r); }
     // The canvas takes the cards its agents asked for; like wires, only Overlook's own page may.
     if (p === "/api/canvas/spawns") return !sameOrigin(req) ? new Response("forbidden", { status: 403 }) : json({ spawns: takeSpawns(b.panes, b.done) });
     // Review cards (Review.md): every change answers with the whole list too. A note's path makes a "What is X?" card.
@@ -1165,6 +1191,13 @@ async function handle(req: Request, port: number) {
   if (p === "/api/pty/check") { const id = url.searchParams.get("id") ?? ""; if (getPty(id)?.code === undefined && getPty(id)) return json({ ok: true }); const s = await ptySpec(url.searchParams); return typeof s === "string" ? new Response(s, { status: 400 }) : json({ ok: true }); }
   if (p === "/api/pty") { const waiting = new Map(panesWaiting().map((w) => [w.id, w.needs])); return json({ sessions: listPtys().map((t) => ({ ...t, agent: paneAgents[t.id]?.proc, needs: waiting.get(t.id), state: paneState(t, waiting.get(t.id)), cost: paneAgents[t.id] && sessionCost(`c:${paneAgents[t.id].session}`) })), handoffs: handoffs.filter((h) => Date.now() - h.at < 10_000) }); }
   if (p === "/api/git") return json(await panesGit((url.searchParams.get("panes") ?? "").split(",").filter(Boolean)));
+  if (p === "/api/git/diff") {
+    const id = url.searchParams.get("pane") ?? "", scope = url.searchParams.get("scope") === "branch" ? "branch" : "uncommitted";
+    const d = paneDir(id);
+    if (!d) return new Response("no running terminal for that pane", { status: 404 });
+    const diff = await gitDiff(d, scope);
+    return diff ? json({ pane: id, ...diff }) : new Response("not a git repository", { status: 404 });
+  }
   if (p === "/api/ghostty-theme") return json(await ghosttyTheme());
   if (p === "/api/terminals") {
     const terminals = detectTerminals();
@@ -1316,9 +1349,9 @@ Bun.serve({
       const { id, spec, cols, rows } = ws.data;
       // spec is null when the PTY was alive at upgrade: attach to it whatever its state since (exited ones show their end).
       // The `overlook` command (bin/) on the PATH, and where to reach this server, for the pane's hand-offs.
-      const t = spec === null ? getPty(id) : openPty(id, spec.argv, spec.cwd, cols, rows, spec.title, spec.session,
-        { OVERLOOK_URL: `http://127.0.0.1:${PORT}`, PATH: `${import.meta.dir}/bin:${dirname(process.execPath)}:${process.env.PATH ?? ""}`, ...(spec.env ?? {}) }); // bun for bin/overlook's shebang
+      const t = spec === null ? getPty(id) : openPty(id, spec.argv, spec.cwd, cols, rows, spec.title, spec.session, ptyEnv(spec.env));
       if (!t) return ws.close(4000, "gone");
+      t.detachedAt = undefined;
       // The screen first (replayOf); output that arrives meanwhile waits behind it, and an exit closes after both.
       let held: string[] | null = [], ended = t.code !== undefined;
       const close = () => ws.close(4001, "exited"); // nothing left to drive: the pane offers to start it again
@@ -1344,6 +1377,7 @@ Bun.serve({
       if (ws.data.browser) { ws.data.closed = true; ws.data.detach?.(); return; }
       const t = getPty(ws.data.id);
       t?.subs.delete(ws.data.sub); t?.ends.delete(ws.data.end);
+      if (t && !t.subs.size) t.detachedAt = Date.now();
       if (t && t.code !== undefined && !t.subs.size) closePty(t.id); // exited and unwatched
     },
   },

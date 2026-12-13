@@ -41,7 +41,10 @@ test("MCP server canvas mode exposes full toolset and dispatches all tool famili
     if (url.endsWith("/api/pty/connect")) return mockJson({ connected: true, a: "terminal:t2", b: "sticky:1" });
     if (url.endsWith("/api/pty/note-read")) return mockJson({ key: "sticky:1", name: "Plan", kind: "sticky", totalLines: 2, startLine: 1, numbered: "1: a\n2: b" });
     if (url.endsWith("/api/pty/note-edit")) return mockJson({ key: "sticky:1", name: "Plan", replacements: 1 });
-    if (url.endsWith("/api/pty/spawn")) return mockJson({ id: "sticky:2", key: "sticky:2", name: "Bugs" });
+    if (url.endsWith("/api/pty/spawn")) {
+      if (body.note !== undefined) return mockJson({ id: "sticky:2", key: "sticky:2", name: "Bugs" });
+      return mockJson({ id: "term_9", started: true, name: body.name || "Worker", cwd: "/tmp/repo-wt-feat", ...(body.worktree ? { branch: body.worktree === "auto" ? "overlook/auto" : body.worktree, worktree: "/tmp/repo-wt-feat" } : {}) });
+    }
     if (url.endsWith("/api/pty/browser")) {
       if (body.cmd === "shot") return mockJson({ text: "/tmp/br1.png", imagePath: "/tmp/br1.png", imageBase64: "iVBORw0KGgo=", mimeType: "image/png", card: "br1" });
       if (body.cmd === "snapshot") return mockJson({ text: "viewport: 900x600  url: http://localhost:3000\n@e1 button \"Go\" [10,10 60x30]" });
@@ -78,6 +81,10 @@ test("MCP server canvas mode exposes full toolset and dispatches all tool famili
 
   const conn = await mcp.callTool("agent_connect", { from: "t2", to: "Plan" });
   expect((conn.content[0] as any).text).toContain("connected terminal:t2 ↔ sticky:1");
+
+  const wtSpawn = await mcp.callTool("agent_spawn", { agent: "claude", name: "API Worker", prompt: "fix route", worktree: "feat/api" });
+  expect((wtSpawn.content[0] as any).text).toContain('term_9 ("API Worker"): opened and wired to your card (worktree /tmp/repo-wt-feat, branch feat/api)');
+  expect(calls.at(-1)!.body).toMatchObject({ agent: "claude", name: "API Worker", worktree: "feat/api" });
 
   const ncreate = await mcp.callTool("note_create", { text: "bug 1", name: "Bugs", color: "rose" });
   expect((ncreate.content[0] as any).text).toContain('created note "Bugs"');

@@ -3,6 +3,7 @@
 // Tasks persist to cache/tasks.json (last 50 tasks). On startup, unfinished tasks are marked ended.
 import { safeUrl, normalizeUrl, tabInfo, agentDoRich, type BrowserExtra } from "./browser";
 import { findBin, findAppBundle, fgProcess, hasGhosttyTerminfo, IS_MAC } from "./platform";
+import { createWorktree, removeWorktree, worktreeStore, type WorktreeInfo } from "./worktree";
 import { resolve, dirname, relative, isAbsolute, sep, join, basename } from "node:path";
 import { realpathSync, existsSync, statSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
@@ -604,8 +605,14 @@ type Pty = {
   typed?: number; // when the user last typed into it (wired context isn't typed in over a half-written prompt)
   hooked?: boolean; // its agent pulls wired context through a hook (claude; agy with integrations/agy), so none is typed in
   doneAt?: number; // when its agent said its task was done (overlook done); a message or the user's typing clears it
+  createdAt: number; // when the PTY started
+  detachedAt?: number; // when the last WebSocket detached (for orphan shell reaping)
+  spawnedBy?: string; // parent card id when opened via overlook spawn
+  worktree?: WorktreeInfo; // git worktree created by Overlook for this card
 };
 const ptys = new Map<string, Pty>();
+const worktrees = worktreeStore(`${import.meta.dir}/cache`);
+export const worktreeOf = (id: string) => ptys.get(id)?.worktree ?? worktrees.get(id);
 const TAIL = 512_000;
 // A headless copy of each terminal (xterm.js, the engine the pane renders with), so another agent can read what a
 // pane shows: TUIs redraw in place, so the raw output stream says little.
@@ -676,12 +683,14 @@ export const loggedConversation = (sid: string) => {
 // nothing to resume, so it starts again with the same id. ponytail: claude's layout; other agents with {session} resume blindly.
 export const sessionStarted = (sid: string) => { try { return [...new Bun.Glob(`*/${sid}.jsonl`).scanSync(`${homedir()}/.claude/projects`)].length > 0; } catch { return false; } };
 
-export function openPty(id: string, argv: string[], cwd: string, cols: number, rows: number, title: string, session = "", env: Record<string, string> = {}): Pty {
+export function openPty(id: string, argv: string[], cwd: string, cols: number, rows: number, title: string, session = "", env: Record<string, string> = {}, meta?: { spawnedBy?: string; worktree?: WorktreeInfo }): Pty {
   const old = ptys.get(id);
   if (old && old.code === undefined) return old;
   old?.screen?.dispose();
   const dec = new TextDecoder();
-  const t = { id, title, cwd, session, tail: "", subs: new Set(), ends: new Set(), token: crypto.randomUUID(), ...mirrorOf(cols, rows), size: `${cols}x${rows}` } as unknown as Pty;
+  const wt = meta?.worktree ?? worktrees.get(id);
+  if (meta?.worktree) worktrees.set(id, meta.worktree);
+  const t = { id, title, cwd, session, tail: "", subs: new Set(), ends: new Set(), token: crypto.randomUUID(), createdAt: Date.now(), spawnedBy: meta?.spawnedBy, worktree: wt, ...mirrorOf(cols, rows), size: `${cols}x${rows}` } as unknown as Pty;
   const emit = (s: string) => {
     t.tail += s;
     // ponytail: every chunk is parsed twice (pane + mirror); fine for agent TUIs, build it lazily if a flood ever shows up.
@@ -714,17 +723,38 @@ export function openPty(id: string, argv: string[], cwd: string, cols: number, r
 export const getPty = (id: string) => ptys.get(id);
 // One process per agent session: two drivers (a headless follow-up, a TUI pane, an external terminal) fork its transcript.
 export const sessionBusy = (s?: string) => !!s && ([...tasks.values()].some((t) => !t.end && t.session === s) || [...ptys.values()].some((p) => p.code === undefined && p.session === s));
-export function closePty(id: string) {
+export function closePty(id: string, cleanWorktree = false) {
   const t = ptys.get(id);
-  if (!t) return false;
+  for (const w of [...serverWires]) if (w.startsWith(`${id}|`) || w.endsWith(`|${id}`)) serverWires.delete(w);
+  kids.delete(id);
+  let wtRes: { removed: boolean; dirty?: boolean; note: string } | undefined;
+  if (cleanWorktree) {
+    const wt = t?.worktree ?? worktrees.get(id);
+    if (wt) {
+      wtRes = removeWorktree(wt);
+      if (wtRes.removed) worktrees.del(id);
+    }
+  }
+  if (!t) return cleanWorktree ? { ok: false, worktree: wtRes } : false;
   // Interactive shells ignore SIGTERM: closing the PTY sends SIGHUP like closing a terminal window; KILL if that is ignored too.
   try { t.proc.terminal?.close(); t.proc.kill("SIGHUP"); } catch {}
   clearTimeout(t.resizing); t.screen?.dispose(); t.screen = undefined;
   setTimeout(() => { if (t.code === undefined) try { t.proc.kill(9); } catch {} }, 3000);
-  return ptys.delete(id);
+  const ok = ptys.delete(id);
+  return cleanWorktree ? { ok, worktree: wtRes } : ok;
 }
 export const listPtys = () => [...ptys.values()].map((t) => ({ id: t.id, title: t.title, name: nameOf(t), cwd: t.cwd, running: t.code === undefined, prompt: t.code === undefined && atPrompt(t),
-  done: t.doneAt && (t.typed ?? 0) < t.doneAt ? t.doneAt : 0, typed: t.typed ?? 0 }));
+  done: t.doneAt && (t.typed ?? 0) < t.doneAt ? t.doneAt : 0, typed: t.typed ?? 0, attached: t.subs.size > 0,
+  spawnedBy: t.spawnedBy || parentOf(t.id) || "", ...(t.worktree ? { worktree: { path: t.worktree.path, branch: t.worktree.branch } } : {}) }));
+// Gentle orphan reaper (D6): clears exited unsubscribed PTYs and plain detached shells idle > 6 h (never active agents).
+setInterval(() => {
+  const now = Date.now(), ORPHAN_MS = 6 * 3600_000;
+  for (const t of [...ptys.values()]) {
+    if (t.subs.size) continue;
+    if (t.code !== undefined) { closePty(t.id); continue; }
+    if (!t.session && !t.spawnedBy && !t.doneAt && t.detachedAt && now - t.detachedAt > ORPHAN_MS && atPrompt(t)) closePty(t.id);
+  }
+}, 15 * 60_000).unref();
 // Whether a Claude TUI in a canvas terminal waits for you, from its session file (~/.claude/sessions/<pid>.json): what
 // for (Claude Code's own "waiting": a permission prompt, a question), "" when its turn ended (idle) after you last typed
 // there (focusing the card counts: Claude asks for focus reports), null when it doesn't. `base` is its status time when Overlook first saw it: idle since before then (a fresh
@@ -761,7 +791,7 @@ export function screenText(t: Pty, max = 60) {
 // A wire between two terminal cards on the canvas lets the programs in them talk, both ways: `overlook send <card> "…"`
 // types a message into the other pane (bracketed paste + Enter: it lands as a prompt), `overlook read <card>` shows its
 // screen. The canvas sends its wires; a caller proves which pane it is with the token in its environment.
-export const CANVAS_HINT = "You run in a terminal card on the Overlook canvas. Use the `overlook` MCP server tools directly (preferred — typed schemas, image support, no shell escaping) or the `overlook` CLI as fallback. Start with `canvas_list` (`overlook list`) to see your card, wired agents (and their live run/wait/done state), wired notes, wired browsers, and whether the canvas has an Excalidraw sketch. Agent comms: `agent_send` (single, batch, or raw keys), `agent_ask` (send and wait for reply), `agent_read`, `agent_spawn` (with optional name/cwd), `agent_connect` (wire two cards together), `agent_done` (report summary and fold your card), `card_close`. Notes: `note_create` (optional fixed name + color), `note_read`, `note_edit` (surgical replace), `note_write`, plus `vault_search`/`vault_read`. Browser: `browser_open` (opens a card the user also sees — always open dev servers/previews here instead of asking the user to click links), `browser_snapshot` (accessibility tree with @e1/@e2 refs — use before clicking/filling), `browser_interact` (click/fill/type/key/hover/select/scroll/back/forward/reload/wait/resize), `browser_read` (text/html/info/console/eval), `browser_screenshot` (returns the PNG directly). Excalidraw whiteboard: use `sketch_read` + `sketch_snapshot` (returns a PNG of the canvas drawing with card outlines so you can see hand-drawn strokes!) whenever the user sketched something, and use `sketch_draw` (Mermaid OR structured shapes/arrows/frames/card-annotations with a reusable `group` tag) + `sketch_clear` whenever a visual diagram, flow, or annotation around cards explains better than prose.";
+export const CANVAS_HINT = "You run in a terminal card on the Overlook canvas. Use the `overlook` MCP server tools directly (preferred — typed schemas, image support, no shell escaping) or the `overlook` CLI as fallback. Start with `canvas_list` (`overlook list`) to see your card, wired agents (and their live run/wait/done state), wired notes, wired browsers, and whether the canvas has an Excalidraw sketch. Agent comms: `agent_send` (single, batch, or raw keys), `agent_ask` (send and wait for reply), `agent_read`, `agent_spawn` (with optional name/cwd/worktree — pass `worktree: true` or a branch name when parallel agents edit the same git repo so each runs in an isolated git worktree without mixing edits; spawned agents start immediately on the server), `agent_connect` (wire two cards together), `agent_done` (report summary and fold your card), `card_close` (closes a card you opened and removes its worktree if clean). Notes: `note_create` (optional fixed name + color), `note_read`, `note_edit` (surgical replace), `note_write`, plus `vault_search`/`vault_read`. Browser: `browser_open` (opens a card the user also sees — always open dev servers/previews here instead of asking the user to click links), `browser_snapshot` (accessibility tree with @e1/@e2 refs — use before clicking/filling), `browser_interact` (click/fill/type/key/hover/select/scroll/back/forward/reload/wait/resize), `browser_read` (text/html/info/console/eval), `browser_screenshot` (returns the PNG directly). Excalidraw whiteboard: use `sketch_read` + `sketch_snapshot` (returns a PNG of the canvas drawing with card outlines so you can see hand-drawn strokes!) whenever the user sketched something, and use `sketch_draw` (Mermaid OR structured shapes/arrows/frames/card-annotations with a reusable `group` tag) + `sketch_clear` whenever a visual diagram, flow, or annotation around cards explains better than prose.";
 // claude also gets the wired notes through hooks: all of them when a conversation starts, resumes, is cleared or compacted
 // (its context lost them), then only new or changed ones with each prompt (nothing when none changed).
 const hook = (command: string) => [{ hooks: [{ type: "command", command, timeout: 5 }] }];
@@ -775,9 +805,11 @@ export const CANVAS_MCP = JSON.stringify({ mcpServers: { overlook: { command: "o
 type Ctx = { key: string; name: string; text?: string; path?: string; term?: string; browser?: string; url?: string; tone?: string };
 type SketchSync = { text: string; terms: Set<string>; count: number; freehand: number };
 const canvases = new Map<string, { wires: Set<string>; names: Map<string, string>; ctx: Map<string, Ctx[]>; sketch: SketchSync[]; parents: Map<string, string>; at: number }>(), sent = new Map<string, number[]>();
+const serverWires = new Set<string>(); // server-side parent<->child wires from overlook spawn (work even with no canvas open)
 export const handoffs: { from: string; to: string; at: number }[] = [];
 const pair = (a: string, b: string) => [a, b].sort().join("|");
 const live = () => [...canvases.values()].filter((c) => Date.now() - c.at < 90_000);
+const canvasHas = (id: string) => live().some((c) => c.names.has(id) || c.parents.has(id) || [...c.parents.values()].includes(id) || [...c.wires].some((w) => w.startsWith(`${id}|`) || w.endsWith(`|${id}`)));
 export function setWires(client: unknown, list: unknown, titles: unknown, ctx?: unknown, sketch?: unknown, parents?: unknown) {
   if (typeof client !== "string" || !/^[\w-]{1,64}$/.test(client)) return false;
   // One sketch per named canvas, with the terminals on it: `overlook sketch` reads the caller's own canvas.
@@ -800,7 +832,7 @@ const nameOf = (t: Pty) => live().map((c) => c.names.get(t.id)).find(Boolean) ||
 // The card that opened this one (overlook spawn): kept here, and by the canvas (spawnedBy), which outlives a restart.
 const parentOf = (id: string) => kids.get(id) ?? live().map((c) => c.parents.get(id)).find(Boolean);
 const callerOf = (from: unknown, token: unknown) => { const t = typeof from === "string" ? ptys.get(from) : undefined; return t && typeof token === "string" && token === t.token ? t : null; };
-const peersOf = (me: Pty) => { const ws = live(); return [...ptys.values()].filter((p) => p !== me && ws.some((c) => c.wires.has(pair(me.id, p.id)))); };
+const peersOf = (me: Pty) => { const ws = live(); return [...ptys.values()].filter((p) => p !== me && (serverWires.has(pair(me.id, p.id)) || ws.some((c) => c.wires.has(pair(me.id, p.id))))); };
 // Pending `overlook ask` callers waiting for a direct reply from `target -> caller`.
 const askWaiters = new Map<string, Set<(msg: string) => void>>();
 function notifyAskWaiters(fromId: string, toId: string, msg: string) {
@@ -984,16 +1016,51 @@ export async function ptyClose(from: unknown, token: unknown, to: unknown) {
   const me = callerOf(from, token);
   if (!me) return "unknown pane or token";
   let id = String(to ?? "");
-  if (parentOf(id) !== me.id && !itemsOf(me.id).some((i) => i.browser === id)) {
+  const isChildTerm = parentOf(id) === me.id;
+  if (!isChildTerm && !itemsOf(me.id).some((i) => i.browser === id)) {
     const notes = wiredNotes(me.id, id).filter((i) => i.text !== undefined); // a sticky, not a vault note
     if (notes.length > 1) return `"${id}" matches ${notes.length} notes: ${notes.map((i) => i.name).join(", ")}`;
     if (!notes.length) return `${id || "that card"} isn't one you opened (overlook spawn, browser open or note)`;
     id = notes[0].key;
   }
+  let wtNote = "";
+  if (isChildTerm) {
+    const res = closePty(id, true) as { ok: boolean; worktree?: { removed: boolean; dirty?: boolean; note: string } };
+    if (res.worktree?.note) wtNote = res.worktree.note;
+    // Remove any unadopted spawn entry for this child so the canvas doesn't open a dead card later.
+    for (let i = spawns.length - 1; i >= 0; i--) if (spawns[i].id === id && spawns[i].started) spawns.splice(i, 1);
+  }
   const now = Date.now(), s: Spawn = { id: `c_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind: "close", target: id, at: now, done: () => {} };
   spawns.push(s);
+  // A server-owned child terminal with no live canvas showing the parent closes right away without waiting for a poll.
+  if (isChildTerm && !canvasHas(me.id)) return { text: wtNote ? `closed (${wtNote})` : "closed" };
   const res = await waitSpawn(s);
-  return res === null ? { text: "queued: it closes when the Overlook canvas shows it" } : res.why ? res.why : { text: "closed" };
+  if (res === null) return { text: isChildTerm ? (wtNote ? `closed (${wtNote})` : "closed") : "queued: it closes when the Overlook canvas shows it" };
+  return res.why ? res.why : { text: wtNote ? `closed (${wtNote})` : "closed" };
+}
+// Inline diff review feedback from Overlook's diff card: formatted cleanly and typed into the target terminal PTY.
+export type DiffComment = { file: string; line?: number; side?: string; code?: string; text: string };
+export function ptyFeedback(id: unknown, comments: unknown, summary?: unknown, branch?: unknown): true | string {
+  const t = typeof id === "string" ? ptys.get(id) : undefined;
+  if (!t || t.code !== undefined) return "that terminal is not running";
+  const strip = (s: unknown, cap: number) => String(s ?? "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim().slice(0, cap);
+  const items = (Array.isArray(comments) ? comments : []).slice(0, 50).map((c: any) => ({
+    file: strip(c?.file, 200), line: Number(c?.line) > 0 ? Math.floor(Number(c.line)) : 0,
+    code: strip(c?.code, 160).replace(/\s+/g, " "), text: strip(c?.text, 1000),
+  })).filter((c) => c.file && c.text);
+  const sum = strip(summary, 2000), br = strip(branch, 120);
+  if (!items.length && !sum) return "write at least one comment or summary";
+  const lines = [`[Diff review feedback${br ? ` on ${br}` : ""}]`];
+  for (const c of items) {
+    const loc = c.line ? `${c.file}:${c.line}` : c.file;
+    lines.push(`- \`${loc}\`${c.code ? ` (\`${c.code}\`)` : ""}: ${c.text}`);
+  }
+  if (sum) lines.push(sum);
+  typeIn(t, lines.join("\n").slice(0, 8000));
+  handoffs.push({ from: `diff:${t.id}`, to: t.id, at: Date.now() });
+  if (handoffs.length > 50) handoffs.shift();
+  t.doneAt = undefined;
+  return true;
 }
 // Resolves any card in the caller's reachable tree (itself, wired peers, wired notes, wired browsers, or its children)
 // into its canvas pane key (`terminal:id`, `sticky:id`, `note:path`, `browser:id`).
@@ -1312,15 +1379,17 @@ export async function ptyNoteEdit(from: unknown, token: unknown, to: unknown, ol
   (seenCtx.get(me.id) ?? seenCtx.set(me.id, new Map()).get(me.id)!).set(n.key, Bun.hash(next.trim()));
   return { name: n.name, key: n.key, replacements: replaceAll ? count : 1 };
 }
-// Spawning (the maestro): an agent in a card opens new cards wired to its own (`overlook spawn` / `overlook note`). The
-// cards live in the browser, so a request waits here until the canvas showing the caller takes it (it polls every 2 s),
-// adds the card and the wire, and says how it went on its next poll; the caller hears back within MAX_WAIT or is told
-// it's queued. An opened agent reports to its maestro by message (push), so the maestro needn't poll its screen.
+// Spawning (the maestro): an agent in a card opens new cards wired to its own (`overlook spawn` / `overlook note`).
+// Agent and shell cards start their PTY immediately on the server (with server-side wires so hand-offs and `overlook done`
+// work even with no browser canvas open) and wait in `spawns` for the canvas to adopt them visually when it polls.
+// Sticky/write/draw/browser/close/connect cards go through the canvas showing the caller.
+export type SpawnLauncher = (req: { id: string; parent: string; kind: "agent" | "shell"; agent?: string; cwd: string; prompt: string; session: string; name?: string; worktree?: WorktreeInfo }) => Promise<true | string>;
 type SpawnDone = { why: string; result?: any };
 type Spawn = {
   id: string; parent: string;
   kind: "agent" | "shell" | "sticky" | "write" | "draw" | "sketch-clear" | "sketch-shot" | "browser" | "close" | "connect";
-  url?: string; agent?: string; cwd?: string; prompt?: string; text?: string; target?: string; targetB?: string;
+  url?: string; agent?: string; cwd?: string; prompt?: string; session?: string; started?: boolean; branch?: string; worktree?: string;
+  text?: string; target?: string; targetB?: string;
   name?: string; tone?: string; width?: number; height?: number;
   elements?: any[]; group?: string; replace?: boolean; ids?: string[]; mine?: boolean; all?: boolean; includeCards?: boolean;
   at: number; taken?: boolean; done: (r: SpawnDone | null) => void;
@@ -1329,14 +1398,15 @@ const spawns: Spawn[] = [], kids = new Map<string, string>(); // opened card -> 
 const MAX_KIDS = 6, SPAWN_WAIT = 8000;
 const waitSpawn = (s: Spawn) => new Promise<SpawnDone | null>((res) => { s.done = res; setTimeout(() => res(null), SPAWN_WAIT); });
 const VALID_TONES = new Set(["", "sand", "yellow", "green", "blue", "violet", "rose"]);
-const kidsOf = (id: string) => [...kids].filter(([k, p]) => p === id && ptys.get(k)?.code === undefined).length + spawns.filter((s) => s.parent === id && (s.kind === "agent" || s.kind === "shell")).length;
-export async function ptySpawn(from: unknown, token: unknown, b: any, agents: string[]): Promise<{ id: string; key?: string; name?: string; queued?: boolean } | string> {
+const kidsOf = (id: string) => [...kids].filter(([k, p]) => p === id && ptys.get(k)?.code === undefined).length + spawns.filter((s) => s.parent === id && !s.started && (s.kind === "agent" || s.kind === "shell")).length;
+export async function ptySpawn(from: unknown, token: unknown, b: any, agents: string[], launch?: SpawnLauncher): Promise<{ id: string; key?: string; name?: string; queued?: boolean; started?: boolean; cwd?: string; branch?: string; worktree?: string } | string> {
   const me = callerOf(from, token);
   if (!me) return "unknown pane or token";
   // ponytail: one level only; depth if needed.
   if (parentOf(me.id) && b.note === undefined) return "a card opened by another card can't open cards: ask the one that opened you";
   const kind = b.note !== undefined ? "sticky" : b.agent === "shell" ? "shell" : "agent";
-  const text = String(b.note ?? "").trim().slice(0, 8000), prompt = String(b.prompt ?? "").trim().slice(0, 8000), cwd = String(b.cwd ?? "") || me.cwd;
+  const text = String(b.note ?? "").trim().slice(0, 8000), prompt = String(b.prompt ?? "").trim().slice(0, 8000);
+  let cwd = String(b.cwd ?? "") || me.cwd;
   const name = typeof b.name === "string" ? b.name.trim().slice(0, 80) : "";
   const rawTone = String(b.color ?? b.tone ?? "").trim().toLowerCase();
   const tone = VALID_TONES.has(rawTone) ? (rawTone === "sand" ? "" : rawTone) : "";
@@ -1349,11 +1419,34 @@ export async function ptySpawn(from: unknown, token: unknown, b: any, agents: st
   const k = `${me.id}>spawn`, now = Date.now(), recent = (sent.get(k) ?? []).filter((t) => now - t < 60_000);
   if (recent.length >= 10) return "rate limit: 10 new cards a minute";
   sent.set(k, [...recent, now]);
+
+  let wt: WorktreeInfo | undefined;
+  if (kind !== "sticky" && b.worktree) {
+    const res = createWorktree(cwd, typeof b.worktree === "string" ? b.worktree : "auto");
+    if (typeof res === "string") return res;
+    wt = res; cwd = wt.path;
+  }
+
   // The opened agent learns who gave it the task and how to answer, like a message does (see ptySend).
   const task = kind === "agent" && prompt ? `[Task from "${nameOf(me)}" (card ${me.id}) on the Overlook canvas. When you finish, report in a few lines with: overlook done "..." (or MCP agent_done — it reaches that card and folds yours); if you get stuck, ask with: overlook send ${me.id} "..."]\n${prompt}` : "";
-  const s: Spawn = { id: `term_${now}_${Math.random().toString(36).slice(2, 6)}`, parent: me.id, kind, at: now, done: () => {},
+  const id = `term_${now}_${Math.random().toString(36).slice(2, 6)}`;
+  const session = kind === "agent" ? crypto.randomUUID() : "";
+
+  if (kind !== "sticky" && launch) {
+    const started = await launch({ id, parent: me.id, kind, agent: b.agent, cwd, prompt: task, session, ...(name ? { name } : {}), worktree: wt });
+    if (started !== true) {
+      if (wt) removeWorktree(wt, true);
+      return started;
+    }
+    kids.set(id, me.id);
+    serverWires.add(pair(me.id, id));
+    spawns.push({ id, parent: me.id, kind, cwd, started: true, ...(name ? { name } : {}), ...(wt ? { branch: wt.branch, worktree: wt.path } : {}), ...(kind === "agent" ? { agent: b.agent, session, prompt: task } : {}), at: now, done: () => {} });
+    return { id, started: true, cwd, ...(name ? { name } : {}), ...(wt ? { branch: wt.branch, worktree: wt.path } : {}) };
+  }
+
+  const s: Spawn = { id, parent: me.id, kind, at: now, done: () => {},
     ...(name ? { name } : {}),
-    ...(kind === "sticky" ? { text, ...(tone ? { tone } : {}) } : { cwd, ...(kind === "agent" ? { agent: b.agent, prompt: task } : {}) }) };
+    ...(kind === "sticky" ? { text, ...(tone ? { tone } : {}) } : { cwd, ...(wt ? { branch: wt.branch, worktree: wt.path } : {}), ...(kind === "agent" ? { agent: b.agent, session, prompt: task } : {}) }) };
   spawns.push(s);
   const res = await waitSpawn(s);
   if (res === null) return { id: s.id, ...(name ? { name } : {}), queued: true };
@@ -1369,11 +1462,19 @@ export function takeSpawns(panes: unknown, done: unknown) {
     if (!why && (s.kind === "agent" || s.kind === "shell")) kids.set(s.id, s.parent);
     s.done({ why, result: d.result });
   }
-  // Nobody showed the caller for 10 min, or a canvas took one and never answered: dropped.
+  // Server-started PTYs stay adoptable as long as their PTY is alive; canvas-only items expire after 10 min (60 s if taken).
   const now = Date.now();
-  for (let i = spawns.length - 1; i >= 0; i--) if (now - spawns[i].at > (spawns[i].taken ? 60_000 : 600_000)) spawns.splice(i, 1)[0].done({ why: "the canvas never opened it" });
+  for (let i = spawns.length - 1; i >= 0; i--) {
+    const s = spawns[i];
+    if (s.started) {
+      if (!ptys.has(s.id)) spawns.splice(i, 1);
+      else if (s.taken && now - s.at > 60_000) s.taken = false; // a reload interrupted adoption: offer again
+      continue;
+    }
+    if (now - s.at > (s.taken ? 60_000 : 600_000)) spawns.splice(i, 1)[0].done({ why: "the canvas never opened it" });
+  }
   const have = new Set(Array.isArray(panes) ? panes : []), mine = spawns.filter((s) => !s.taken && have.has(s.parent));
-  for (const s of mine) s.taken = true;
+  for (const s of mine) { s.taken = true; if (s.started) s.at = now; }
   return mine.map(({ done: _, taken: __, at: ___, ...s }) => s);
 }
 // A TUI on the canvas learns how to reach its wired cards (agents with a `canvas` template, e.g. claude's system prompt

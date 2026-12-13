@@ -27,7 +27,7 @@ Call `canvas_list` to see:
 - Reuse existing wired peers shown in `canvas_list` before calling `agent_spawn`.
 - `agent_ask(to, prompt, timeout_sec?)` — send a prompt and wait for a reply (`agent_done` / `agent_send` back) or shell completion. If it times out, call `agent_read` instead of re-sending blindly.
 - `agent_send(to?, message?, batch?, raw?)` — fire-and-forget, parallel `batch` (`{ "Card A": "...", "Card B": "..." }`), or `raw: true` for interactive menus / Ctrl-C (`\x03`).
-- `agent_spawn(agent?, prompt?, cwd?, name?)` — spawn a teammate or `shell` card wired to yours; omit `agent` to list available agents.
+- `agent_spawn(agent?, prompt?, cwd?, name?, worktree?)` — spawn a teammate or `shell` card wired to yours (starts right away on the server); pass `worktree: true` or a branch name when parallel agents edit the same git repo so they work in isolated sibling worktrees; omit `agent` to list available agents.
 - `agent_connect(from, to)` — wire two cards in your team tree together (agent↔agent, note↔agent, browser↔agent).
 - `agent_done(summary)` — report back to the card that spawned you and fold your card.
 

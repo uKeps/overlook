@@ -7,7 +7,7 @@
 //   overlook send [--raw] [--batch <json>] <card> <message…>   send a message (or raw bytes / batch) to wired card(s)
 //   overlook ask [--timeout sec] <card> <prompt…>              send a prompt and wait for a reply or command completion
 //   overlook read <card> [lines]      what that card's screen shows
-//   overlook spawn <agent> [--cwd dir] [--name N] [task…]      open a new card wired to this one (an agent or `shell`)
+//   overlook spawn <agent> [--cwd dir] [--name N] [--worktree [branch]] [task…]  open a new card wired to this one (an agent or `shell`; --worktree isolates it in a git worktree)
 //   overlook connect <cardA> <cardB>  wire two cards in your team tree together
 //   overlook note [--name N] [--color C] <text…>               put a note card on the canvas, wired to this one
 //   overlook note read <note> [start] [lines]                  read a wired note with line numbers
@@ -19,11 +19,11 @@
 //   overlook browser [--card C] [--new] [--name N] [--size WxH] <open|snapshot|read|text|html|info|shot|click|fill|type|key|hover|select|scroll|back|forward|reload|eval|console|wait|resize> [arg…]
 //   overlook statusline               claude's status line on the canvas (tracks usage + session cost)
 //   overlook done [summary…]          your task is finished: report to parent and fold your card
-//   overlook close <card>             close a card you opened
+//   overlook close <card>             close a card you opened (cleans up its worktree if clean)
 //   overlook todo [task…]             add a to-do, or list today's
 const { OVERLOOK_URL: url, OVERLOOK_PANE: from, OVERLOOK_TOKEN: token } = process.env;
 const [cmd, card, ...rest] = process.argv.slice(2);
-const usage = "usage: overlook mcp | list | peers | send [--raw|--batch] <card> <msg> | ask [--timeout s] <card> <msg> | read <card> [lines] | spawn <agent> [--cwd dir] [--name N] [task] | connect <a> <b> | note [--name N] [--color C] <text> | note read|edit | context | write <note> [--append] <text> | sketch [shot|clear] | draw [--group G] [--replace] [--json J | mermaid] | browser [--card C] <cmd> [arg] | done [summary] | close <card> | todo [task]";
+const usage = "usage: overlook mcp | list | peers | send [--raw|--batch] <card> <msg> | ask [--timeout s] <card> <msg> | read <card> [lines] | spawn <agent> [--cwd dir] [--name N] [--worktree [branch]] [task] | connect <a> <b> | note [--name N] [--color C] <text> | note read|edit | context | write <note> [--append] <text> | sketch [shot|clear] | draw [--group G] [--replace] [--json J | mermaid] | browser [--card C] <cmd> [arg] | done [summary] | close <card> | todo [task]";
 
 // Native MCP server over stdio (works both inside and outside canvas terminals).
 if (cmd === "mcp") {
@@ -31,7 +31,6 @@ if (cmd === "mcp") {
   await serveStdio();
   process.exit(0);
 }
-
 // To-dos work from any terminal on this machine (the canvas's variables aren't needed).
 if (cmd === "todo") {
   const base = url || `http://127.0.0.1:${process.env.PORT || 3333}`, text = [card, ...rest].filter(Boolean).join(" ").trim();
@@ -164,13 +163,27 @@ if (cmd === "list") {
   const r = await call("/api/pty/read", { to: card, lines: Number(rest[0]) || 60 });
   console.log(`--- ${r.name} (${r.id})\n${r.text}`);
 } else if (cmd === "spawn") {
-  const args = [card, ...rest].filter((x): x is string => x !== undefined);
-  const dir = takeFlag(args, "--cwd");
-  const name = takeFlag(args, "--name");
-  const [agent, ...promptWords] = args;
+  const raw = [card, ...rest].filter((x): x is string => x !== undefined);
+  let dir = "", name = "", worktree = "";
+  const pos: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const a = raw[i];
+    if (a === "--cwd" && i + 1 < raw.length) { dir = raw[++i]; }
+    else if (a.startsWith("--cwd=")) { dir = a.slice(6); }
+    else if (a === "--name" && i + 1 < raw.length) { name = raw[++i]; }
+    else if (a.startsWith("--name=")) { name = a.slice(7); }
+    else if (a === "--worktree" || a === "-w") {
+      const next = raw[i + 1];
+      if (next && !next.startsWith("-") && !/\s/.test(next) && /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(next)) { worktree = raw[++i]; }
+      else worktree = "auto";
+    } else if (a.startsWith("--worktree=")) { worktree = a.slice(11) || "auto"; }
+    else pos.push(a);
+  }
+  const [agent, ...promptWords] = pos;
   const { resolve } = await import("node:path");
-  const r = await call("/api/pty/spawn", { agent: agent ?? "", cwd: resolve(dir || "."), prompt: promptWords.join(" "), ...(name ? { name } : {}) });
-  console.log(r.queued ? `${r.id}: queued, it opens when the Overlook canvas is showing this card` : `${r.id}: opened and wired to this card`);
+  const r = await call("/api/pty/spawn", { agent: agent ?? "", cwd: resolve(dir || "."), ...(name ? { name } : {}), ...(worktree ? { worktree } : {}), prompt: promptWords.join(" ") });
+  const wt = r.branch ? ` (worktree ${r.cwd}, branch ${r.branch})` : "";
+  console.log(r.queued ? `${r.id}: queued, it opens when the Overlook canvas is showing this card` : `${r.id}: opened and wired to this card${wt}`);
 } else if (cmd === "connect" && card && rest[0]) {
   const r = await call("/api/pty/connect", { a: card, b: rest[0] });
   console.log(r.queued ? `queued wire ${r.a} ↔ ${r.b}` : `connected ${r.a} ↔ ${r.b}`);
