@@ -2288,8 +2288,52 @@ body.canvas-full .orch-work { gap: 0; }
 .git-chip svg { flex: none; width: 1em; height: 1em; margin-right: -.35em; }
 .git-br { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .git-diff, .git-pr { flex: none; }
+button.git-diff { background: none; border: 0; padding: 1px 4px; border-radius: 5px; font: inherit; color: inherit; cursor: pointer; }
+button.git-diff:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .git-diff ins, .git-diff del { text-decoration: none; font-variant-numeric: tabular-nums; }
 .git-diff ins { color: color-mix(in srgb, var(--ok) 70%, var(--faint)); } .git-diff del { color: color-mix(in srgb, var(--bad) 70%, var(--faint)); }
+/* In-canvas git diff review card */
+.orch-pane[data-kind="diff"] > .orch-feed { flex: 1; min-height: 0; max-height: none; padding: 0; display: flex; overflow: hidden; border-radius: 0 0 12px 12px; }
+.orch-diff { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12.5px; color: var(--ink); }
+.orch-diff-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--hairline); flex: none; }
+.diff-scopes { display: inline-flex; background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 7px; padding: 2px; gap: 2px; }
+.diff-scope { border: 0; background: none; color: var(--faint); font: 500 11.5px var(--body); padding: 4px 9px; border-radius: 5px; cursor: pointer; transition: background .15s var(--ease), color .15s var(--ease); }
+.diff-scope.on { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
+.diff-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
+.diff-meta ins, .diff-stat ins { color: var(--ok); text-decoration: none; }
+.diff-meta del, .diff-stat del { color: var(--bad); text-decoration: none; }
+.orch-diff-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.diff-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 12px; }
+.diff-file { flex: none; border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.diff-file-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: color-mix(in srgb, var(--ink) 4%, transparent); border-bottom: 1px solid var(--hairline); }
+.diff-file.closed .diff-file-head { border-bottom: 0; }
+.diff-file-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; background: none; border: 0; padding: 0; color: var(--ink); font: 500 12px var(--mono); text-align: left; cursor: pointer; }
+.diff-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-st { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 4px; font: 600 10.5px var(--mono); background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--faint); flex: none; }
+.diff-st-A, .diff-st-\? { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.diff-st-D { color: var(--bad); background: color-mix(in srgb, var(--bad) 15%, transparent); }
+.diff-st-M, .diff-st-R { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.diff-stat { font: 500 11px var(--mono); font-variant-numeric: tabular-nums; flex: none; }
+.diff-bin, .diff-trunc { padding: 8px 12px; color: var(--faint); font-size: 11.5px; }
+.diff-hunk-head { padding: 3px 10px; font: 400 11px var(--mono); color: var(--faint); background: color-mix(in srgb, var(--ink) 3%, transparent); border-top: 1px solid var(--hairline); }
+.diff-line { display: grid; grid-template-columns: 34px 34px 20px 1fr; align-items: start; font: 400 11.5px/1.45 var(--mono); padding: 0 8px 0 4px; cursor: pointer; }
+.diff-line:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.diff-line.diff-add { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.diff-line.diff-del { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.diff-ln { text-align: right; padding-right: 6px; color: var(--faint); opacity: .65; user-select: none; font-variant-numeric: tabular-nums; }
+.diff-add-btn { opacity: 0; border: 0; background: var(--accent); color: var(--accent-ink); width: 16px; height: 16px; border-radius: 4px; font: 700 12px/1 var(--mono); cursor: pointer; margin-top: 1px; }
+.diff-line:hover .diff-add-btn { opacity: 1; }
+.diff-code { white-space: pre-wrap; word-break: break-all; }
+.diff-comment { margin: 4px 10px 6px 76px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); }
+.diff-comment-meta { display: flex; justify-content: space-between; align-items: center; font: 500 10.5px var(--mono); color: var(--faint); margin-bottom: 3px; }
+.diff-c-del { background: none; border: 0; color: var(--faint); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.diff-c-del:hover { color: var(--bad); }
+.diff-comment-txt { font-size: 12px; white-space: pre-wrap; }
+.diff-draft { margin: 4px 10px 8px 76px; padding: 8px; border-radius: 8px; background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 6px; }
+.diff-draft-in { width: 100%; resize: vertical; background: color-mix(in srgb, var(--ink) 5%, transparent); border: 1px solid var(--hairline); border-radius: 6px; color: var(--ink); font: 400 12px var(--body); padding: 6px 8px; }
+.diff-draft-acts { display: flex; justify-content: flex-end; gap: 6px; }
+.orch-diff-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--hairline); flex: none; background: color-mix(in srgb, var(--surface) 45%, transparent); }
+.orch-diff-summary { flex: 1; min-width: 0; background: color-mix(in srgb, var(--ink) 5%, transparent); border: 1px solid var(--hairline); border-radius: 7px; color: var(--ink); font: 400 12px var(--body); padding: 6px 9px; }
 .git-pr { --ci: var(--faint); color: var(--faint); text-decoration: none; } /* its CI is the dot's colour (and the tooltip) */
 .git-pr::before { content: ""; display: inline-block; width: .5em; height: .5em; margin-right: .4em; border-radius: 50%; background: var(--ci); vertical-align: .1em; }
 .git-pr[href]:hover { text-decoration: underline; text-underline-offset: 2px; }

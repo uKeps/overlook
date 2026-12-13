@@ -111,7 +111,7 @@ const CANVAS_TOOLS: ToolDef[] = [
   },
   {
     name: "agent_spawn",
-    description: "Open a new agent or shell card wired to yours on the canvas. Omit `agent` to see available agent IDs. Give spawned agents a clear `name` and self-contained `prompt`.",
+    description: "Open a new agent or shell card wired to yours on the canvas (starts immediately on the server). Omit `agent` to see available agent IDs. Give spawned agents a clear `name` and self-contained `prompt`; pass `worktree` (true for auto branch or a branch name like 'feat/foo') when parallel agents edit the same git repo so they never mix edits.",
     inputSchema: {
       type: "object",
       properties: {
@@ -119,6 +119,7 @@ const CANVAS_TOOLS: ToolDef[] = [
         prompt: { type: "string", description: "Self-contained initial task for the spawned agent." },
         cwd: { type: "string", description: "Working directory (defaults to your current cwd)." },
         name: { type: "string", description: "Custom display name for the spawned card." },
+        worktree: { oneOf: [{ type: "boolean" }, { type: "string" }], description: "Isolate the spawned card in a sibling git worktree: true for an auto branch, or a branch name (e.g. 'feat/api')." },
       },
     },
   },
@@ -146,7 +147,7 @@ const CANVAS_TOOLS: ToolDef[] = [
   },
   {
     name: "card_close",
-    description: "Close a card that YOU opened (`agent_spawn`, `browser_open`, or `note_create`) once its work is done.",
+    description: "Close a card that YOU opened (`agent_spawn`, `browser_open`, or `note_create`) once its work is done; removes its Overlook-created git worktree when clean (dirty worktrees stay safe on disk).",
     inputSchema: {
       type: "object",
       properties: {
@@ -429,8 +430,10 @@ export function createMcpServer(cfg: McpConfig = {}) {
         }
         case "agent_spawn": {
           const cwd = a.cwd ? resolve(String(a.cwd)) : "";
-          const r = await apiPost("/api/pty/spawn", { agent: a.agent ?? "", cwd, prompt: a.prompt ?? "", ...(a.name ? { name: a.name } : {}) });
-          return txt(r.queued ? `${r.id}: queued (opens when the Overlook canvas shows this card)` : `${r.id}${r.name ? ` ("${r.name}")` : ""}: opened and wired to your card`);
+          const wt = a.worktree === true ? "auto" : typeof a.worktree === "string" && a.worktree.trim() ? a.worktree.trim() : "";
+          const r = await apiPost("/api/pty/spawn", { agent: a.agent ?? "", cwd, prompt: a.prompt ?? "", ...(a.name ? { name: a.name } : {}), ...(wt ? { worktree: wt } : {}) });
+          const wtNote = r.branch ? ` (worktree ${r.cwd}, branch ${r.branch})` : "";
+          return txt(r.queued ? `${r.id}: queued (opens when the Overlook canvas shows this card)` : `${r.id}${r.name ? ` ("${r.name}")` : ""}: opened and wired to your card${wtNote}`);
         }
         case "agent_connect": {
           const r = await apiPost("/api/pty/connect", { a: a.from, b: a.to });

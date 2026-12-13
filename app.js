@@ -1358,7 +1358,7 @@ function dropCards(test) {
 function leftBehind(all, links) {
   const terms = new Set(all.filter((q) => q.kind === "terminal").map(paneKey));
   const inUse = (p) => p.kind === "sticky" && links.some((l) => (l.a === paneKey(p) && terms.has(l.b)) || (l.b === paneKey(p) && terms.has(l.a)));
-  return (p) => (p.kind === "browser" || p.kind === "sticky") && !!p.openedBy && !terms.has(`terminal:${p.openedBy}`) && !inUse(p);
+  return (p) => (p.kind === "browser" || p.kind === "sticky" || p.kind === "diff") && !!p.openedBy && !terms.has(`terminal:${p.openedBy}`) && !inUse(p);
 }
 // A card's private tabs are never written down (or restored): the saved card has its other tabs, showing one of those.
 function savedPane({ ctx, ...p }) {
@@ -1533,7 +1533,7 @@ function termConnect(st, p) {
     const why = await fetch(`/api/pty/check?${q}`).then((r) => (r.ok ? "" : r.text())).catch(() => "");
     note(`${why || "can't reach Overlook"} · press Enter to retry`);
   };
-  ws.addEventListener("open", () => { st.opened = true; st.dead = false; st.retry = 0; });
+  ws.addEventListener("open", () => { st.opened = true; st.dead = false; st.retry = 0; gitAt = 0; pollGit(); });
   st.ws = ws;
 }
 const termSend = (st, d) => {
@@ -1548,7 +1548,11 @@ function termClose(id) {
   const st = terms.get(id);
   // no st: a card on a canvas not shown since the page loaded; its PTY runs all the same
   if (st) { terms.delete(id); st.ws?.close(); st.ro?.disconnect(); st.term?.dispose(); }
-  return api("/api/pty/close", { id }).catch(() => {});
+  diffStates.delete(id);
+  return api("/api/pty/close", { id }).then((r) => {
+    if (r?.worktree?.dirty) toast(r.worktree.note);
+    return r;
+  }).catch(() => {});
 }
 // What a terminal pane shows (its rendered screen plus recent scrollback), as plain text for linked context.
 function termText(id, max = 80) {
@@ -3869,8 +3873,8 @@ function sweepBrowsers() {
 
 function ensurePaneRect(p, idx = 0) {
   // A terminal opens at about a Ghostty window's size (~95 columns: a fastfetch greeting fits on one line).
-  p.w ??= (p.kind === "browser" ? 960 : p.kind === "sticky" ? 320 : p.kind === "note" ? 480 : p.kind === "terminal" ? 940 : 580);
-  p.h ??= (p.kind === "browser" ? 640 : p.kind === "sticky" ? 220 : p.kind === "note" ? 440 : p.kind === "terminal" ? 600 : 430);
+  p.w ??= (p.kind === "browser" ? 960 : p.kind === "diff" ? 760 : p.kind === "sticky" ? 320 : p.kind === "note" ? 480 : p.kind === "terminal" ? 940 : 580);
+  p.h ??= (p.kind === "browser" ? 640 : p.kind === "diff" ? 560 : p.kind === "sticky" ? 220 : p.kind === "note" ? 440 : p.kind === "terminal" ? 600 : 430);
   if (typeof p.x !== "number") {
     // A new card opens where you're looking (the middle of the visible canvas), stepped down-right off any card there.
     const r = orchMode === "free" ? $("#orch-canvas")?.getBoundingClientRect() : null;
@@ -4182,9 +4186,12 @@ async function takeSpawns() {
       spawnDone.push({ id: s.id, result: { connected: true, a: s.target, b: s.targetB } });
       continue;
     }
+    // A server-started terminal might already be on the canvas after a reload; acknowledge without duplicating it.
+    if (s.started && all.some((x) => x.kind === "terminal" && x.id === s.id)) { spawnDone.push({ id: s.id }); continue; }
     const p = s.kind === "sticky" ? { kind: "sticky", id: String(++orchSeq), text: s.text, openedBy: s.parent, ...(s.name ? { name: s.name } : {}), ...(s.tone ? { tone: s.tone } : {}) }
       : s.kind === "browser" ? { kind: "browser", id: `br${++orchSeq}`, url: s.url, openedBy: s.parent, ...(s.name ? { name: s.name } : {}), ...(s.width ? { w: s.width } : {}), ...(s.height ? { h: s.height } : {}) }
-      : { kind: "terminal", id: s.id, cwd: s.cwd, ...(s.name ? { name: s.name } : {}), ...(s.kind === "agent" ? { run: newTuiRun(s.agent, s.prompt) } : { shell: prefShell || "" }) };
+      : { kind: "terminal", id: s.id, cwd: s.cwd, ...(s.name ? { name: s.name } : {}), ...(s.branch ? { worktree: { path: s.cwd, branch: s.branch } } : {}),
+        ...(s.kind === "agent" ? (s.started ? { run: { agent: s.agent, session: s.session } } : { run: newTuiRun(s.agent, s.prompt) }) : { shell: prefShell || "" }) };
     if (parent && typeof parent.x === "number") {
       ensurePaneRect(p);
       if (p.kind === "terminal") {
@@ -4197,7 +4204,7 @@ async function takeSpawns() {
     if (!parent || !(on ? on.panes.length < 18 && on.panes.push(p) : addPane(p))) { if (p.spawnedBy) treeLayout(parent); slideHome(on?.panes || orchPanes); spawnDone.push({ id: s.id, why: parent ? "the canvas is full: ask the user to close a card" : "your card is no longer on the canvas" }); continue; }
     (on ? (on.links ||= []) : orchLinks).push({ a: paneKey(parent), b: paneKey(p) });
     if (!on) bornWires.add(`${paneKey(parent)}>${paneKey(p)}`);
-    if (on && p.kind === "terminal") termStart(p);
+    if (on && p.kind === "terminal" && !s.started) termStart(p);
     spawnDone.push({ id: s.id, result: { id: p.id, key: paneKey(p), name: p.kind === "terminal" ? termName(p) : paneLabel(p) } });
   }
   orchActive = active;
@@ -4236,9 +4243,173 @@ async function pollGit() {
   if (r && JSON.stringify(r) !== JSON.stringify(gitPanes)) { gitPanes = r; orchPaint(); }
 }
 const CI_LABEL = { running: "CI running", passed: "CI passed", failed: "CI failed", merged: "merged", closed: "closed", open: "open" };
-const gitChip = (g) => !g ? "" : `<span class="git-chip">${icon("branch", 11)}<span class="git-br">${esc(g.branch)}</span>`
-  + (g.files ? `<span class="git-diff" title="Uncommitted: ${g.files} file(s), +${g.add} −${g.del} lines"><ins>+${g.add}</ins> <del>−${g.del}</del></span>` : "")
+const gitChip = (g, id = "") => !g ? "" : `<span class="git-chip">${icon("branch", 11)}<span class="git-br">${esc(g.branch)}</span>`
+  + (g.files ? `<button type="button" class="git-diff" data-act="open-diff" data-id="${esc(id)}" title="Review diff (${g.files} file(s), +${g.add} −${g.del})"><ins>+${g.add}</ins> <del>−${g.del}</del></button>` : "")
   + (g.pr ? `<a class="git-pr" data-ci="${esc(g.pr.state)}" ${g.pr.url ? `href="${esc(g.pr.url)}" target="_blank" rel="noopener"` : ""} title="Pull request #${esc(g.pr.number)}: ${CI_LABEL[g.pr.state] || esc(g.pr.state)}">#${esc(g.pr.number)}</a>` : "") + "</span>";
+// In-canvas git diff review card: shows a terminal's uncommitted or branch diff, lets you attach inline comments to any
+// line, and sends the whole review batch straight into that terminal's agent via /api/pty/feedback.
+const diffStates = new Map(); // terminal id -> { scope, data, loading, err, comments, draftLine, collapsed, summary, sending }
+const diffStateOf = (id, scope = "uncommitted") => {
+  let st = diffStates.get(id);
+  if (!st) { st = { scope, data: null, loading: false, err: "", comments: [], draftLine: null, collapsed: new Set(), summary: "", sending: false }; diffStates.set(id, st); }
+  return st;
+};
+async function loadDiff(id, scope) {
+  const st = diffStateOf(id, scope);
+  if (scope) st.scope = scope;
+  st.loading = true; st.err = "";
+  renderDiffCard(id);
+  try {
+    st.data = await api(`/api/git/diff?pane=${encodeURIComponent(id)}&scope=${encodeURIComponent(st.scope)}`);
+  } catch (e) {
+    st.err = e?.message || "Could not load diff";
+    st.data = null;
+  } finally {
+    st.loading = false;
+    renderDiffCard(id);
+  }
+}
+function openDiffCard(termPane) {
+  if (!termPane || termPane.kind !== "terminal") return;
+  const k = `diff:${termPane.id}`, have = orchPanes.find((x) => paneKey(x) === k);
+  const scope = gitPanes[termPane.id]?.files ? "uncommitted" : "branch";
+  if (have) { focusPane(k); loadDiff(termPane.id); return; }
+  const dp = { kind: "diff", id: termPane.id, openedBy: termPane.id, scope };
+  ensurePaneRect(dp);
+  if (typeof termPane.x === "number") { placeBeside(termPane, dp, orchPanes); slidePanes(); }
+  if (!addPane(dp)) { slideHome(orchPanes); return; }
+  const tk = paneKey(termPane);
+  if (!orchLinks.some((l) => (l.a === k && l.b === tk) || (l.a === tk && l.b === k))) {
+    orchLinks.push({ a: k, b: tk });
+    bornWires.add(`${k}>${tk}`);
+  }
+  saveCanvas(); orchSigs.clear(); agentsBody();
+  loadDiff(termPane.id, scope);
+}
+function renderDiffCard(id) {
+  const card = $(`.orch-pane[data-key="${CSS.escape(`diff:${id}`)}"]`);
+  if (!card) return;
+  const feed = card.querySelector(".orch-feed");
+  if (!feed) return;
+  const st = diffStateOf(id), d = st.data;
+  const target = allPanes().find((x) => x.kind === "terminal" && x.id === id);
+  const targetName = target ? termName(target) : "agent";
+  const cCount = st.comments.length;
+  const commentHtml = (c) => `<div class="diff-comment" data-cid="${esc(c.id)}">
+    <div class="diff-comment-meta"><span>${esc(c.file)}${c.line ? `:${c.line}` : ""}</span><button type="button" class="diff-c-del" data-cid="${esc(c.id)}" title="Remove comment">×</button></div>
+    <div class="diff-comment-txt">${esc(c.text)}</div>
+  </div>`;
+  const draftHtml = (file, line, code) => `<div class="diff-draft" data-file="${esc(file)}" data-line="${line || ""}" data-code="${esc(code || "")}">
+    <textarea class="diff-draft-in" rows="2" placeholder="Comment on ${esc(file)}${line ? `:${line}` : ""}… (Enter sends, Shift+Enter newline, Esc cancels)"></textarea>
+    <div class="diff-draft-acts"><button type="button" class="btn diff-draft-cancel">Cancel</button><button type="button" class="btn peach diff-draft-add">Add comment</button></div>
+  </div>`;
+  let body = "";
+  if (st.loading && !d) body = `<p class="empty">Loading diff…</p>`;
+  else if (st.err) body = `<p class="empty">${esc(st.err)}</p>`;
+  else if (!d || !d.files.length) {
+    const alt = st.scope === "uncommitted" && d?.ahead > 0 ? `<button type="button" class="btn" data-diff-scope="branch">View ${d.ahead} branch commit${d.ahead > 1 ? "s" : ""}</button>`
+      : st.scope === "branch" ? `<button type="button" class="btn" data-diff-scope="uncommitted">View uncommitted changes</button>` : "";
+    body = `<div class="diff-empty"><p class="empty">${st.scope === "branch" ? `No commits ahead of ${esc(d?.base || "main")}.` : "Working tree is clean."}</p>${alt}</div>`;
+  } else {
+    body = d.files.map((f) => {
+      const closed = st.collapsed.has(f.path);
+      const fileComments = st.comments.filter((c) => c.file === f.path && !c.line);
+      const fileDraft = st.draftLine && st.draftLine.file === f.path && !st.draftLine.line ? draftHtml(f.path, 0, "") : "";
+      const hunks = closed ? "" : f.binary ? `<div class="diff-bin">Binary or large file</div>` : f.hunks.map((h) => `<div class="diff-hunk">
+        <div class="diff-hunk-head">${esc(h.header)}</div>
+        ${h.lines.map((l) => {
+          const ln = l.newLine ?? l.oldLine ?? 0;
+          const lc = st.comments.filter((c) => c.file === f.path && c.line === ln && (c.side || "new") === (l.type === "del" ? "old" : "new"));
+          const side = l.type === "del" ? "old" : "new";
+          const isDraft = st.draftLine && st.draftLine.file === f.path && st.draftLine.line === ln && st.draftLine.side === side;
+          return `<div class="diff-line diff-${l.type}" data-file="${esc(f.path)}" data-line="${ln}" data-side="${side}" data-code="${esc(l.text.slice(0, 140))}">
+            <span class="diff-ln">${l.oldLine ?? ""}</span><span class="diff-ln">${l.newLine ?? ""}</span>
+            <button type="button" class="diff-add-btn" title="Comment on line ${ln}">+</button>
+            <span class="diff-code">${l.type === "add" ? "+" : l.type === "del" ? "−" : " "}${esc(l.text)}</span>
+          </div>${lc.map(commentHtml).join("")}${isDraft ? draftHtml(f.path, ln, l.text.slice(0, 140)) : ""}`;
+        }).join("")}
+      </div>`).join("");
+      return `<div class="diff-file ${closed ? "closed" : ""}" data-file="${esc(f.path)}">
+        <div class="diff-file-head">
+          <button type="button" class="diff-file-toggle" data-file="${esc(f.path)}"><span class="diff-st diff-st-${esc(f.status)}">${esc(f.status)}</span><span class="diff-path">${esc(f.path)}</span></button>
+          <span class="diff-stat"><ins>+${f.add}</ins> <del>−${f.del}</del></span>
+          <button type="button" class="btn orch-icon-btn diff-file-cmt" data-file="${esc(f.path)}" title="Comment on file">+</button>
+        </div>
+        ${fileComments.map(commentHtml).join("")}${fileDraft}${hunks}
+      </div>`;
+    }).join("") + (d.truncated ? `<p class="diff-trunc">Diff truncated at 256 KB.</p>` : "");
+  }
+  const prevScroll = feed.querySelector(".orch-diff-body")?.scrollTop || 0;
+  feed.innerHTML = `<div class="orch-diff">
+    <div class="orch-diff-bar">
+      <div class="diff-scopes" role="tablist">
+        <button type="button" class="diff-scope ${st.scope === "uncommitted" ? "on" : ""}" data-diff-scope="uncommitted">Uncommitted</button>
+        <button type="button" class="diff-scope ${st.scope === "branch" ? "on" : ""}" data-diff-scope="branch">Branch${d?.ahead ? ` (${d.ahead})` : ""}</button>
+      </div>
+      <span class="diff-meta">${d ? `${esc(d.branch)} · ${d.files.length} file${d.files.length === 1 ? "" : "s"} <ins>+${d.add}</ins> <del>−${d.del}</del>` : ""}</span>
+      <button type="button" class="btn orch-icon-btn diff-refresh" title="Refresh diff">${icon("reload", 12)}</button>
+    </div>
+    <div class="orch-diff-body">${body}</div>
+    <div class="orch-diff-foot">
+      <input class="orch-diff-summary" type="text" placeholder="General feedback, or click any line to comment…" value="${esc(st.summary || "")}">
+      <button type="button" class="btn peach diff-send" ${st.sending || (!cCount && !st.summary.trim()) ? "disabled" : ""}>${st.sending ? "Sending…" : cCount ? `Send ${cCount} comment${cCount > 1 ? "s" : ""} to ${esc(targetName)}` : `Send to ${esc(targetName)}`}</button>
+    </div>
+  </div>`;
+  const bodyEl = feed.querySelector(".orch-diff-body");
+  if (bodyEl) bodyEl.scrollTop = prevScroll;
+  const root = feed.querySelector(".orch-diff");
+  const sumIn = root.querySelector(".orch-diff-summary"), sendBtn = root.querySelector(".diff-send");
+  sumIn.oninput = () => { st.summary = sumIn.value; sendBtn.disabled = st.sending || (!st.comments.length && !st.summary.trim()); };
+  sumIn.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter" && !sendBtn.disabled) sendBtn.click(); };
+  const draftIn = root.querySelector(".diff-draft-in");
+  if (draftIn) {
+    draftIn.focus();
+    const saveDraft = () => {
+      const txt = draftIn.value.trim();
+      if (!txt) return;
+      st.comments.push({ id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, ...st.draftLine, text: txt });
+      st.draftLine = null;
+      renderDiffCard(id);
+    };
+    draftIn.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") { st.draftLine = null; renderDiffCard(id); }
+      else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveDraft(); }
+    };
+    root.querySelector(".diff-draft-add").onclick = saveDraft;
+    root.querySelector(".diff-draft-cancel").onclick = () => { st.draftLine = null; renderDiffCard(id); };
+  }
+  root.onclick = async (e) => {
+    const scopeBtn = e.target.closest("[data-diff-scope]");
+    if (scopeBtn) return loadDiff(id, scopeBtn.dataset.diffScope);
+    if (e.target.closest(".diff-refresh")) return loadDiff(id);
+    const tog = e.target.closest(".diff-file-toggle");
+    if (tog) { const fp = tog.dataset.file; if (st.collapsed.has(fp)) st.collapsed.delete(fp); else st.collapsed.add(fp); return renderDiffCard(id); }
+    const fcmt = e.target.closest(".diff-file-cmt");
+    if (fcmt) { st.draftLine = { file: fcmt.dataset.file, line: 0, side: "new", code: "" }; return renderDiffCard(id); }
+    const del = e.target.closest(".diff-c-del");
+    if (del) { st.comments = st.comments.filter((c) => c.id !== del.dataset.cid); return renderDiffCard(id); }
+    const lineEl = e.target.closest(".diff-line");
+    if (lineEl && !e.target.closest(".diff-draft")) {
+      st.draftLine = { file: lineEl.dataset.file, line: Number(lineEl.dataset.line) || 0, side: lineEl.dataset.side || "new", code: lineEl.dataset.code || "" };
+      return renderDiffCard(id);
+    }
+    if (e.target.closest(".diff-send") && !st.sending) {
+      if (!st.comments.length && !st.summary.trim()) return;
+      st.sending = true; renderDiffCard(id);
+      try {
+        await api("/api/pty/feedback", { id, comments: st.comments, summary: st.summary, branch: st.data?.branch || "" });
+        st.comments = []; st.summary = ""; st.draftLine = null;
+        toast(`Feedback sent to ${targetName}`);
+        flashCard(`terminal:${id}`, "pane-wrote", 1200);
+      } catch (err) {
+        toast(err?.message || "Could not send feedback");
+      } finally {
+        st.sending = false; renderDiffCard(id);
+      }
+    }
+  };
+}
 // An agent that ran `overlook done` folds to its title bar, dimmed with a check; untouched for 30 min it closes, and
 // stays reopenable from the canvas menu (the card keeps its session, so reopening resumes the conversation). Typing in it,
 // a message to it or expanding it keeps it.
@@ -5201,7 +5372,7 @@ function agentsBody() {
   if (!el) return;
   const all = fleetItems();
   const validKeys = new Set(all.map(paneKey)), notePaths = new Set(D.notes.map((n) => n.path));
-  orchPanes = orchPanes.filter((p) => p && (p.kind === "sticky" || p.kind === "browser" || p.kind === "terminal" || (p.kind === "note" ? notePaths.has(p.id) : validKeys.has(paneKey(p)))));
+  orchPanes = orchPanes.filter((p) => p && (p.kind === "sticky" || p.kind === "browser" || p.kind === "diff" || p.kind === "terminal" || (p.kind === "note" ? notePaths.has(p.id) : validKeys.has(paneKey(p)))));
   // Agents run in terminals (like Maestri): a task or session card turns into its own TUI as soon as nothing else
   // drives it; only a session running elsewhere (another terminal, a waiting background job) stays a read-only card.
   for (const p of [...orchPanes]) if (p.kind === "task" || p.kind === "agent") {
@@ -5715,6 +5886,7 @@ const canvasThemeMenuItems = () => [
   ...themeItems(),
 ];
 const paneLabel = (p) => p.name || (p.kind === "terminal" ? termName(p)
+  : p.kind === "diff" ? `Diff · ${(() => { const t = allPanes().find((x) => x.kind === "terminal" && x.id === p.id); return t ? termName(t) : p.id; })()}`
   : p.kind === "sticky" ? (p.text || "").trim().split("\n")[0].slice(0, 40) || "Note"
   : p.kind === "browser" ? p.title || (p.url && p.url !== "about:blank" ? p.url.replace(/^https?:\/\/(www\.)?/, "").split(/[/?#]/)[0] : "") || "Browser"
   : p.kind === "note" ? D.notes.find((n) => n.path === p.id)?.title || p.id
@@ -5984,6 +6156,7 @@ function paneMenu(key, cx, cy) {
     p.cwd && { label: "Copy folder path", ic: "folder", run: () => copyText(p.cwd) },
     // a terminal's git, which its card no longer shows on the canvas (nothing on top of it)
     git && { label: `${git.branch}${git.files ? ` · +${git.add} −${git.del} in ${git.files} file${git.files > 1 ? "s" : ""}` : ""}`, ic: "branch", off: true },
+    p.kind === "terminal" && { label: "Review diff", ic: "edit", run: () => openDiffCard(p) },
     git?.pr && { label: `PR #${git.pr.number}: ${CI_LABEL[git.pr.state] || git.pr.state}`, ic: "ext", off: !git.pr.url, run: () => window.open(git.pr.url, "_blank", "noopener") },
     "-",
     { label: "Rename…", ic: "edit", run: () => renamePane(p) },
@@ -6232,7 +6405,7 @@ async function orchPaint(force) {
     // Between terminals a wire is a hand-off (overlook send), so a terminal's message line only shows when a note or a
     // sticky is wired into it, to bring their text along.
     const ctxIn = orchLinks.filter((l) => l.b === key && !l.a.startsWith("terminal:")).length;
-    if (form) form.style.display = (p.kind === "note" || p.kind === "sticky" || p.kind === "browser" || (p.kind === "terminal" && !(p.run && ctxIn))) ? "none" : "";
+    if (form) form.style.display = (p.kind === "note" || p.kind === "sticky" || p.kind === "browser" || p.kind === "diff" || (p.kind === "terminal" && !(p.run && ctxIn))) ? "none" : "";
     if (p.kind === "note") {
       const n = await api(`/api/note?path=${encodeURIComponent(p.id)}`).catch(() => null);
       if (!n || !card.isConnected) return;
@@ -6247,6 +6420,17 @@ async function orchPaint(force) {
       const feed = card.querySelector(".orch-feed");
       feed.innerHTML = `<div class="orch-note-view prose">${n.html}</div>`;
       if (form) form.style.display = "none";
+      return;
+    }
+    if (p.kind === "diff") {
+      const sig = `diff|${p.id}|${orchPanes.length}|${orchMax}|${isFree}|${inCount}|${outCount}`;
+      if (!force && orchSigs.get(key) === sig && card.querySelector(".orch-diff")) return;
+      orchSigs.set(key, sig);
+      card.querySelector(".orch-head").innerHTML = winHead(key, paneLabel(p), "", paneBtns);
+      card.querySelector(".orch-needs").innerHTML = "";
+      if (form) form.style.display = "none";
+      if (!diffStates.has(p.id)) loadDiff(p.id, p.scope || "uncommitted");
+      else renderDiffCard(p.id);
       return;
     }
     if (p.kind === "browser") {
@@ -6288,7 +6472,7 @@ async function orchPaint(force) {
       const cwd = p.cwd || orchCwd || "";
       const title = terms.get(p.id)?.title || (p.run ? runnerName(p.run.agent || p.agent) || "Agent" : cwdLabel(cwd));
       // the title is in the signature: the slim title bar follows what the shell or the agent names the window
-      const chip = gitChip(gitPanes[p.id]), cost = costChip(paneCosts.get(p.id));
+      const chip = gitChip(gitPanes[p.id], p.id), cost = costChip(paneCosts.get(p.id));
       const sig = `terminal|${p.id}|${title}|${orchPanes.length}|${orchMax}|${isFree}|${inCount}|${outCount}|${chip}|${cost}`;
       if (!force && orchSigs.get(key) === sig && card.querySelector(".orch-term-view")) return;
       orchSigs.set(key, sig);
@@ -7305,6 +7489,10 @@ const ACTIONS = {
     if (orchPanes.some((p) => paneKey(p) === k)) return focusPane(k);
     if (openTui(item)) return;
     addPane(item);
+  },
+  "open-diff": (el) => {
+    const t = allPanes().find((x) => x.kind === "terminal" && x.id === el.dataset.id);
+    if (t) openDiffCard(t);
   },
   "orch-max": (el) => toggleMax(el.dataset.key),
   "note-design": (el) => noteDesign(el, el.dataset.key),

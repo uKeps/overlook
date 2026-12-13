@@ -1965,16 +1965,99 @@ test("maestro: a card opens cards wired to it, through the canvas that shows it"
   m.ws.send("overlook spawn nope; overlook spawn shell --cwd /tmp; overlook note 'remember the milk'\r");
   await until(m, /say which agent: .*shell/);
   expect((await (await take({ panes: ["someone-else"] })).json()).spawns).toEqual([]); // a canvas without the caller gets nothing
-  const [sh] = await next(["t_ma"]);
-  expect(sh).toMatchObject({ parent: "t_ma", kind: "shell", cwd: "/tmp" });
-  // The canvas reports it opened the card: the caller hears back with its id; a refused note says why.
-  const [note] = await next(["t_ma"], [{ id: sh.id }]);
+  const got = await next(["t_ma"]);
+  const sh = got.find((s: any) => s.kind === "shell");
+  expect(sh).toMatchObject({ parent: "t_ma", kind: "shell", cwd: "/tmp", started: true });
   await until(m, new RegExp(`${sh.id}: opened and wired to this card`));
+  const note = got.find((s: any) => s.kind === "sticky") ?? (await next(["t_ma"], [{ id: sh.id }]))[0];
   expect(note).toMatchObject({ parent: "t_ma", kind: "sticky", text: "remember the milk" });
-  await take({ panes: [], done: [{ id: note.id, why: "the canvas is full" }] });
+  await take({ panes: [], done: [{ id: sh.id }, { id: note.id, why: "the canvas is full" }] });
   await until(m, /overlook: the canvas is full/);
   m.ws.close();
-  await post("/api/pty/close", { id: "t_ma" });
+  for (const id of [sh.id, "t_ma"]) await post("/api/pty/close", { id });
+});
+
+test("server-side spawn & --worktree: child runs and reports back with zero canvas open, clean worktree removed and dirty kept", async () => {
+  const repo = `${ROOT}/repos/wt-orch`;
+  const git = (...a: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a]);
+  mkdirSync(repo, { recursive: true });
+  git("init", "-q", "-b", "main");
+  writeFileSync(`${repo}/base.txt`, "v1\n");
+  git("add", "."); git("commit", "-qm", "init");
+
+  const lead = await openPane("t_lead");
+  // Zero /api/canvas/wires and zero /api/canvas/spawns calls: server starts the child PTY & wires it immediately.
+  lead.ws.send(`overlook spawn shell --cwd ${repo} --worktree feat/alpha\r`);
+  await until(lead, /opened and wired to this card \(worktree .*, branch feat\/alpha\)/);
+  const alphaId = lead.out.match(/(term_\w+): opened and wired to this card \(worktree ([^,]+), branch feat\/alpha\)/);
+  expect(alphaId).not.toBeNull();
+  const [, childA, wtA] = alphaId!;
+  expect(existsSync(wtA)).toBe(true);
+
+  // Server-side wires let lead talk to childA immediately without a browser tab polling.
+  lead.ws.send(`overlook send ${childA} "overlook done 'echo HEADLESS_OK'"\r`);
+  await until(lead, /HEADLESS_OK/);
+
+  // Closing the clean worktree removes its directory while keeping the branch in git.
+  lead.ws.send(`overlook close ${childA}\r`);
+  await until(lead, /closed \(removed worktree/);
+  expect(existsSync(wtA)).toBe(false);
+
+  // Dirty worktree: uncommitted edit stays safe on disk when closed.
+  lead.ws.send(`overlook spawn shell --cwd ${repo} --worktree feat/beta\r`);
+  await until(lead, /branch feat\/beta\)/);
+  const betaMatch = lead.out.match(/(term_\w+): opened and wired to this card \(worktree ([^,]+), branch feat\/beta\)/);
+  const [, childB, wtB] = betaMatch!;
+  writeFileSync(`${wtB}/wip.txt`, "keep me\n");
+  lead.ws.send(`overlook close ${childB}\r`);
+  await until(lead, /uncommitted changes/);
+  expect(existsSync(`${wtB}/wip.txt`)).toBe(true);
+
+  lead.ws.close();
+  await post("/api/pty/close", { id: "t_lead" });
+  Bun.spawnSync(["git", "-C", repo, "worktree", "remove", "--force", wtB]);
+});
+
+test("in-canvas diff review: /api/git/diff serves uncommitted & branch diffs and /api/pty/feedback delivers comments", async () => {
+  const repo = `${ROOT}/repos/diff-card`;
+  const git = (...a: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a]);
+  mkdirSync(repo, { recursive: true });
+  git("init", "-q", "-b", "main");
+  writeFileSync(`${repo}/app.ts`, "export const n = 1;\n");
+  git("add", "."); git("commit", "-qm", "init");
+  git("checkout", "-q", "-b", "feat/review");
+  writeFileSync(`${repo}/app.ts`, "export const n = 2;\n");
+  git("add", "."); git("commit", "-qm", "bump n");
+  writeFileSync(`${repo}/app.ts`, "export const n = 3;\n");
+  writeFileSync(`${repo}/extra.ts`, "export const ok = true;\n");
+
+  const p = await openPane("t_diff");
+  p.ws.send(`cd ${repo}\r`);
+  let unc: any = null;
+  for (const end = Date.now() + 8000; Date.now() < end; await Bun.sleep(150)) {
+    const r = await fetch(`${BASE}/api/git/diff?pane=t_diff&scope=uncommitted`);
+    if (r.ok) { unc = await r.json(); break; }
+  }
+  expect(unc).not.toBeNull();
+  expect(unc.branch).toBe("feat/review");
+  expect(unc.ahead).toBe(1);
+  expect(unc.files.map((f: any) => f.path).sort()).toEqual(["app.ts", "extra.ts"]);
+
+  const br = await (await fetch(`${BASE}/api/git/diff?pane=t_diff&scope=branch`)).json();
+  expect(br.files.length).toBe(1);
+  expect(br.files[0].path).toBe("app.ts");
+  expect((await fetch(`${BASE}/api/git/diff?pane=missing`)).status).toBe(404);
+
+  // /api/pty/feedback requires same-origin and types formatted review comments into the terminal.
+  const fb = (body: object, origin = BASE) => fetch(`${BASE}/api/pty/feedback`, { method: "POST", headers: { "content-type": "application/json", ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
+  expect((await fb({ id: "t_diff", comments: [{ file: "app.ts", line: 1, text: "use 4" }] }, "")).status).toBe(403);
+  p.ws.send("cat\r");
+  await Bun.sleep(200);
+  expect((await fb({ id: "t_diff", branch: "feat/review", comments: [{ file: "app.ts", line: 1, code: "export const n = 3;", text: "make it 4" }], summary: "Looks close" })).status).toBe(200);
+  await until(p, /\[Diff review feedback on feat\/review\][\s\S]*app\.ts:1[\s\S]*make it 4[\s\S]*Looks close/);
+  p.ws.send("\x04");
+  p.ws.close();
+  await post("/api/pty/close", { id: "t_diff" });
 });
 
 test("overlook close: a browser card wired to the caller can go, one that isn't can't", async () => {
