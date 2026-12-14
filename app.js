@@ -2784,7 +2784,11 @@ function syncSketchView(now) {
   if (!sketchApi || !el || (!sketchOn && !now && !el.classList.contains("live"))) return; // not drawing: Excalidraw is hidden and keeps still
   clearTimeout(sketchRest);
   // Excalidraw back once it has drawn the view (it paints on the next frame)
-  const reveal = () => requestAnimationFrame(() => requestAnimationFrame(() => { if (sketchApi && sameView(sketchApi.getAppState(), sketchView())) el.classList.remove("moving"); }));
+  const reveal = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!sketchApi || !sameView(sketchApi.getAppState(), sketchView())) return;
+    el.classList.remove("moving");
+    if (sketchOn && !document.activeElement?.closest?.("input, textarea, select, [contenteditable]")) el.querySelector(".excalidraw")?.focus();
+  }));
   if (sameView(sketchApi.getAppState(), sketchView())) return now && reveal();
   if (!el.classList.contains("moving")) { el.classList.add("moving"); paintSketchSvg(sketchApi.getSceneElements()); } // the SVG stands in
   const settle = () => { sketchApi?.updateScene({ appState: sketchView() }); reveal(); };
@@ -2902,7 +2906,9 @@ function sketchHit(cx, cy, edge = false) {
   if (!els.length) return null;
   const r = lay.getBoundingClientRect(), x = (cx - r.left - orchPanX) / orchZoom, y = (cy - r.top - orchPanY) / orchZoom, pad = 8 / orchZoom;
   for (let i = els.length - 1; i >= 0; i--) {
-    const e = els[i], bx = sketchBox(e);
+    const e = els[i];
+    if (e.locked) continue;
+    const bx = sketchBox(e);
     const x0 = bx.x - pad, x1 = bx.x + bx.w + pad, y0 = bx.y - pad, y1 = bx.y + bx.h + pad;
     if (x < x0 || x > x1 || y < y0 || y > y1) continue;
     // A stroke, line or arrow is hit on its path, not its box (so a scribble over a card doesn't swallow the card).
