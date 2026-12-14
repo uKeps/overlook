@@ -2261,8 +2261,10 @@ body.canvas-full .orch-work { gap: 0; }
    step and the shell redrew its prompt each time. The ring and the shadow are box-shadows: they never take room. */
 .orch-pane[data-kind="terminal"] {
   --ring: transparent; /* Ghostty has no outline; only the card with the keyboard gets a faint one */
-  min-width: 320px; min-height: 160px; border: 0; border-radius: 14px; background: transparent;
-  backdrop-filter: blur(20px) saturate(1.17);
+  /* An opaque surface, not a blurred backdrop: behind it is only the canvas grid, and a backdrop-filter inside the
+     scaled plane forces an offscreen copy on every pan and zoom frame (heavy, and on NVIDIA it left bands of the
+     terminal unpainted). */
+  min-width: 320px; min-height: 160px; border: 0; border-radius: 14px; background: var(--bg);
   box-shadow: 0 0 0 calc(2 * var(--bw, 1px)) var(--ring), var(--win-shadow);
 }
 .orch-pane[data-kind="terminal"].typing { --ring: color-mix(in srgb, var(--ink) 12%, transparent); } /* has the keyboard */
