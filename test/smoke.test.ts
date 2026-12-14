@@ -3062,13 +3062,16 @@ test("macOS minimalist themes (dark + light), translucent minimal ambient canvas
   const appCss = readFileSync(`${REPO}/app.css`, "utf8");
 
   // 1. Adaptive macOS themes exist in both app.js (THEMES + LIGHT_THEMES) and app.css (dark + light palettes)
-  for (const [id, label] of [["overlook", "Overlook"], ["graphite", "Graphite"], ["sequoia", "Sequoia"], ["sonoma", "Sonoma"]]) {
+  for (const [id, label] of [["overlook", "Overlook"], ["aurora", "Aurora"], ["graphite", "Graphite"], ["sequoia", "Sequoia"], ["sonoma", "Sonoma"]]) {
     expect(appJs).toContain(`["${id}", "${label}"]`);
     expect(appCss).toContain(`[data-theme="${id}"]`);
     expect(appCss).toContain(`html[data-look="light"][data-theme="${id}"]`);
   }
-  expect(appJs).toContain('const LIGHT_THEMES = new Set(["overlook", "graphite", "sequoia", "sonoma"]);');
+  expect(appJs).toContain('const LIGHT_THEMES = new Set(["overlook", "aurora", "graphite", "sequoia", "sonoma"]);');
   expect(appJs).toContain('const isLightTheme = () => document.documentElement.dataset.look === "light" && LIGHT_THEMES.has(document.documentElement.dataset.theme || "overlook");');
+  const overlookBlock = appCss.match(/^\[data-theme="overlook"\]\s*\{[^}]+\}/m)?.[0] || "";
+  expect(overlookBlock).toContain("--bg: #0a0b0d");
+  expect(overlookBlock).toContain("--accent: #f4b88f");
 
   // 2. Minimal mode keeps ambient canvas translucent so the macOS wallpaper shows through
   const minAmb = appCss.match(/html\[data-ui="minimal"\]\s+\.orch-canvas\.free\[data-bg="ambient"\]\s*\{[^}]+\}/)?.[0] || "";

@@ -5,7 +5,7 @@ const main = $("#main");
 // on Agents a list of the PC's terminals instead of the canvas.
 const phoneMq = matchMedia("(max-width: 700px) and (pointer: coarse)");
 // Light or dark: "auto" follows the system. The page's first paint sets data-look (index.html); this keeps it in step.
-const LIGHT_THEMES = new Set(["overlook", "graphite", "sequoia", "sonoma"]);
+const LIGHT_THEMES = new Set(["overlook", "aurora", "graphite", "sequoia", "sonoma"]);
 const isLightTheme = () => document.documentElement.dataset.look === "light" && LIGHT_THEMES.has(document.documentElement.dataset.theme || "overlook");
 const lookMq = matchMedia("(prefers-color-scheme: light)");
 let lookMode = (() => { try { return localStorage.getItem("overlook.look") || "auto"; } catch { return "auto"; } })();
@@ -422,7 +422,7 @@ const noteToCanvas = (path) => toCanvas(() => { if (addPane({ kind: "note", id: 
 let idx = 0, SG = [];
 // Themes (the colours live in app.css); the choice is per browser and applied before the first paint (index.html).
 const THEMES = [
-  ["overlook", "Overlook"], ["graphite", "Graphite"], ["sequoia", "Sequoia"], ["sonoma", "Sonoma"],
+  ["overlook", "Overlook"], ["aurora", "Aurora"], ["graphite", "Graphite"], ["sequoia", "Sequoia"], ["sonoma", "Sonoma"],
   ["tokyo-night", "Tokyo Night"], ["dracula", "Dracula"], ["catppuccin-mocha", "Catppuccin Mocha"],
   ["rose-pine", "Rosé Pine"], ["gruvbox", "Gruvbox"], ["nord", "Nord"],
 ];
