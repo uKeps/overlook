@@ -5,10 +5,10 @@
   /* Glass. --wall is the wallpaper; --sheet the page laid on it; --glass a panel inside the sheet; --material what
      floats over the page (dock, bar, menus), which also blurs what is under it. */
   /* A theme sets the base colours below (see the themes at the end); everything else is mixed from them. */
-  --bg: #0c0d1a; --surface: #1f2029; --surface-2: #2e2f3a;
-  --ink: #f5f5f7; --accent: #0a84ff; --accent-ink: #fff; --accent-2: #bf5af2;
-  --ok: #30d158; --bad: #ff453a; --warn: #ffd60a;
-  --p1: #0a84ff; --p2: #64d2ff; --p3: #bf5af2; --p4: #30d158; --p5: #ffd60a; --p6: #ff375f; /* graph areas */
+  --bg: #0a0b0d; --surface: #16171b; --surface-2: #28292e;
+  --ink: #f3efe9; --accent: #f4b88f; --accent-ink: #2b1a0f; --accent-2: #8fc7f4;
+  --ok: #82d9a8; --bad: #ff8f80; --warn: #f2cf7a;
+  --p1: #f4b88f; --p2: #8fc7f4; --p3: #c9a3ff; --p4: #9be3b5; --p5: #f2cf7a; --p6: #ff8f80; /* graph areas */
   /* The blurred art behind the page: in full colour by default; a theme keeps only its light and shade (luminosity)
      so the colour comes from the theme's own backdrop underneath. */
   --amb-blend: normal; --amb-opacity: 1;
@@ -701,17 +701,17 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent) !importa
 /* Themes: each sets only the base colours; glass, lines and text tints are mixed from them in :root.
    Colours from each theme's published palette. Any element can carry data-theme (the swatches in Settings do). */
 [data-theme="overlook"] {
-  --bg: #0c0d1a; --surface: #1f2029; --surface-2: #2e2f3a;
-  --ink: #f5f5f7; --accent: #0a84ff; --accent-ink: #fff; --accent-2: #bf5af2;
-  --ok: #30d158; --bad: #ff453a; --warn: #ffd60a;
-  --p1: #0a84ff; --p2: #64d2ff; --p3: #bf5af2; --p4: #30d158; --p5: #ffd60a; --p6: #ff375f;
-  --wall: radial-gradient(62% 72% at 10% 6%, #43309f 0%, transparent 62%), radial-gradient(56% 62% at 90% 10%, #0a63c2 0%, transparent 64%),
-    radial-gradient(60% 66% at 82% 94%, #9a2a78 0%, transparent 62%), radial-gradient(56% 60% at 14% 96%, #0b6f73 0%, transparent 62%), radial-gradient(50% 50% at 50% 48%, #1c2a6e 0%, transparent 70%), #0c0d1a;
+  --bg: #0a0b0d; --surface: #16171b; --surface-2: #28292e;
+  --ink: #f3efe9; --accent: #f4b88f; --accent-ink: #2b1a0f; --accent-2: #8fc7f4;
+  --ok: #82d9a8; --bad: #ff8f80; --warn: #f2cf7a;
+  --p1: #f4b88f; --p2: #8fc7f4; --p3: #c9a3ff; --p4: #9be3b5; --p5: #f2cf7a; --p6: #ff8f80;
+  --wall: radial-gradient(66% 64% at 12% 4%, rgba(244, 184, 143, .16) 0%, transparent 64%), radial-gradient(56% 58% at 90% 14%, rgba(143, 199, 244, .11) 0%, transparent 64%),
+    radial-gradient(58% 62% at 82% 94%, rgba(244, 184, 143, .08) 0%, transparent 62%), #0a0b0d;
 }
-/* Light: adaptive macOS themes (Overlook, Graphite, Sequoia, Sonoma) support both light and dark looks; classic
+/* Light: adaptive macOS themes (Overlook, Aurora, Graphite, Sequoia, Sonoma) support both light and dark looks; classic
    editor themes remain dark. data-look is "light" or "dark", resolved from the setting and system by index.html and applyLook. */
-html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]),
-html[data-look="light"] :is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) {
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="aurora"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]),
+html[data-look="light"] :is([data-theme="overlook"], [data-theme="aurora"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) {
   color-scheme: light;
   --sheet: color-mix(in srgb, #fff 56%, transparent);
   --glass: color-mix(in srgb, #fff 52%, transparent); --glass-2: color-mix(in srgb, #fff 82%, transparent);
@@ -723,6 +723,22 @@ html[data-look="light"] :is([data-theme="overlook"], [data-theme="graphite"], [d
   --map-dim: rgba(20, 30, 60, .14);
 }
 html[data-look="light"][data-theme="overlook"], html[data-look="light"] [data-theme="overlook"] {
+  --bg: #f6f3ee; --surface: #ffffff; --surface-2: #ebe5dc;
+  --ink: #1c1917; --accent: #c9682a; --accent-ink: #fff; --accent-2: #2a7ab0;
+  --ok: #1f8a3b; --bad: #d92c20; --warn: #b25e00;
+  --p1: #c9682a; --p2: #2a7ab0; --p3: #7d5cc6; --p4: #288a54; --p5: #c9890e; --p6: #d6455d;
+  --wall: radial-gradient(64% 72% at 10% 6%, #f8d8be 0%, transparent 62%), radial-gradient(56% 62% at 90% 10%, #cde4f7 0%, transparent 64%),
+    radial-gradient(60% 66% at 82% 94%, #f4dfc4 0%, transparent 62%), #f6f3ee;
+}
+[data-theme="aurora"] {
+  --bg: #0c0d1a; --surface: #1f2029; --surface-2: #2e2f3a;
+  --ink: #f5f5f7; --accent: #0a84ff; --accent-ink: #fff; --accent-2: #bf5af2;
+  --ok: #30d158; --bad: #ff453a; --warn: #ffd60a;
+  --p1: #0a84ff; --p2: #64d2ff; --p3: #bf5af2; --p4: #30d158; --p5: #ffd60a; --p6: #ff375f;
+  --wall: radial-gradient(62% 72% at 10% 6%, #43309f 0%, transparent 62%), radial-gradient(56% 62% at 90% 10%, #0a63c2 0%, transparent 64%),
+    radial-gradient(60% 66% at 82% 94%, #9a2a78 0%, transparent 62%), radial-gradient(56% 60% at 14% 96%, #0b6f73 0%, transparent 62%), radial-gradient(50% 50% at 50% 48%, #1c2a6e 0%, transparent 70%), #0c0d1a;
+}
+html[data-look="light"][data-theme="aurora"], html[data-look="light"] [data-theme="aurora"] {
   --bg: #eef1f8; --surface: #ffffff; --surface-2: #e9ebf2;
   --ink: #1d1d1f; --accent: #007aff; --accent-ink: #fff; --accent-2: #af52de;
   --ok: #1f8a3b; --bad: #d92c20; --warn: #b25e00;
@@ -1334,23 +1350,23 @@ body.dock-float .orch-shell { height: calc(100dvh - 144px); }
 html[data-ui="minimal"] .orch-canvas.free[data-bg="ambient"] {
   background-color: color-mix(in srgb, var(--bg) 24%, transparent);
 }
-html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free {
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="aurora"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free {
   background-color: color-mix(in srgb, var(--bg) 48%, transparent);
   --bg-dot-alpha: 14%;
 }
-html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="sparse"] {
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="aurora"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="sparse"] {
   background-color: color-mix(in srgb, var(--bg) 58%, transparent);
   --bg-dot-alpha: 12%;
 }
-html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="grid"] {
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="aurora"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="grid"] {
   background-color: color-mix(in srgb, var(--bg) 54%, transparent);
   --bg-dot-alpha: 5.5%;
 }
-html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="plain"] {
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="aurora"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="plain"] {
   background-color: color-mix(in srgb, var(--surface) 64%, var(--bg));
   background-image: radial-gradient(90% 60% at 50% 0%, color-mix(in srgb, #fff 50%, transparent), transparent 72%);
 }
-html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="ambient"] {
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="aurora"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) .orch-canvas.free[data-bg="ambient"] {
   background-color: color-mix(in srgb, #fff 18%, transparent);
 }
 .orch-canvas.free.panning { cursor: grabbing; user-select: none; }
@@ -2934,7 +2950,7 @@ html[data-ui="minimal"] .cal .cal-side { margin-left: auto; }
 .ctx-dot.tint { width: 12px; height: 12px; filter: none; } /* a theme color as it is, not an Excalidraw one */
 .orch-sketchbar .sketch-c.on i { outline: 2px solid var(--accent); outline-offset: 2px; }
 .orch-ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; filter: invert(93%) hue-rotate(180deg); }
-html[data-look="light"]:is([data-theme="overlook"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) :is(.orch-sketchbar .sketch-c i, .ctx-dot:not(.tint), .orch-ink) { filter: none; }
+html[data-look="light"]:is([data-theme="overlook"], [data-theme="aurora"], [data-theme="graphite"], [data-theme="sequoia"], [data-theme="sonoma"]) :is(.orch-sketchbar .sketch-c i, .ctx-dot:not(.tint), .orch-ink) { filter: none; }
 .orch-ink polyline { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .cv-map .map-ink { fill: none; stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .orch-sketch-box { position: absolute; z-index: 7; pointer-events: none; border: 1px solid #6965db; background: rgba(105, 101, 219, .08); border-radius: 2px; }
