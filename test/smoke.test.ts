@@ -3185,3 +3185,13 @@ test("canvas bottom chrome aligns dock left on narrower windows instead of hoist
   expect(appCss).not.toContain("body.canvas-page:not(.dock-float) .cv-br-row { bottom: 100px; }");
   expect(appCss).not.toContain("body.canvas-page:not(.dock-float) .cv-map { bottom: 152px; }");
 });
+
+test("terminal cards render opaque without backdrop-filter inside the scaled canvas plane", () => {
+  const appCss = readFileSync(`${REPO}/app.css`, "utf8");
+  const appJs = readFileSync(`${REPO}/app.js`, "utf8");
+  const termBlock = (appCss.match(/^\.orch-pane\[data-kind="terminal"\]\s*\{[^}]+\}/m)?.[0] || "").replace(/\/\*[\s\S]*?\*\//g, "");
+  expect(termBlock).toContain("background: var(--bg);");
+  expect(termBlock).not.toContain("backdrop-filter");
+  expect(appJs).toContain("if (e.locked) continue;");
+  expect(appJs).toContain('if (sketchOn && !document.activeElement?.closest?.("input, textarea, select, [contenteditable]")) el.querySelector(".excalidraw")?.focus();');
+});
